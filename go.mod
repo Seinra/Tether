@@ -1,6 +1,6 @@
 module github.com/Seinra/Tether
 
-go 1.26.0
+go 1.27.3
 
 require (
 	github.com/hugelgupf/socketpair v0.0.0-20230822150718-707395b1939a
