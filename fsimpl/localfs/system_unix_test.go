@@ -8,7 +8,7 @@ import (
 	"runtime"
 	"testing"
 
-	"github.com/hugelgupf/p9/p9"
+	"github.com/Seinra/Tether/p9"
 	"golang.org/x/sys/unix"
 )
 

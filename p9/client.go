@@ -20,7 +20,7 @@ import (
 	"io"
 	"sync"
 
-	"github.com/hugelgupf/p9/linux"
+	"github.com/Seinra/Tether/linux"
 	"github.com/u-root/uio/ulog"
 )
 

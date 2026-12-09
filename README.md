@@ -1,10 +1,11 @@
-## p9
+## Tether
 
-[![CircleCI](https://circleci.com/gh/hugelgupf/p9.svg?style=svg)](https://circleci.com/gh/hugelgupf/p9)
-[![Go Report Card](https://goreportcard.com/badge/github.com/hugelgupf/p9)](https://goreportcard.com/report/github.com/hugelgupf/p9)
-[![GoDoc](https://godoc.org/github.com/hugelgupf/p9?status.svg)](https://godoc.org/github.com/hugelgupf/p9)
+[![CircleCI](https://circleci.com/gh/Seinra/Tether.svg?style=svg)](https://circleci.com/gh/Seinra/Tether)
+[![Go Report Card](https://goreportcard.com/badge/github.com/Seinra/Tether)](https://goreportcard.com/report/github.com/Seinra/Tether)
+[![GoDoc](https://godoc.org/github.com/Seinra/Tether?status.svg)](https://godoc.org/github.com/Seinra/Tether)
 
-p9 is a Golang 9P2000.L client and server originally written for gVisor. p9
+Tether is a Golang 9P2000.L client and server, forked from `hugelgupf/p9`
+(originally written for gVisor). Tether
 supports Windows, BSD, and Linux on most Go-available architectures.
 
 ### Server Example
@@ -27,7 +28,7 @@ import (
     "log"
     "net"
 
-    "github.com/hugelgupf/p9/p9"
+    "github.com/Seinra/Tether/p9"
 )
 
 func main() {

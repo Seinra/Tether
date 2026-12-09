@@ -1,4 +1,4 @@
-module github.com/hugelgupf/p9
+module github.com/Seinra/Tether
 
 go 1.26.0
 

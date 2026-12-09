@@ -25,7 +25,7 @@ import (
 	"sync"
 	"sync/atomic"
 
-	"github.com/hugelgupf/p9/linux"
+	"github.com/Seinra/Tether/linux"
 	"github.com/u-root/uio/ulog"
 )
 

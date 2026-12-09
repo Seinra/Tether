@@ -18,8 +18,8 @@ import (
 	"net"
 	"testing"
 
-	"github.com/hugelgupf/p9/fsimpl/templatefs"
-	"github.com/hugelgupf/p9/p9"
+	"github.com/Seinra/Tether/fsimpl/templatefs"
+	"github.com/Seinra/Tether/p9"
 )
 
 var lockQID = p9.QID{Type: p9.TypeRegular, Path: 1}

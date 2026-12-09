@@ -2,7 +2,7 @@
 
 package xattr
 
-import "github.com/hugelgupf/p9/linux"
+import "github.com/Seinra/Tether/linux"
 
 func List(p string) ([]string, error) {
 	return nil, linux.ENOSYS

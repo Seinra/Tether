@@ -23,7 +23,7 @@ import (
 	"sync"
 	"sync/atomic"
 
-	"github.com/hugelgupf/p9/linux"
+	"github.com/Seinra/Tether/linux"
 )
 
 // newErr returns a new error message from an error.

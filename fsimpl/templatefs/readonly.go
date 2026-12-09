@@ -1,8 +1,8 @@
 package templatefs
 
 import (
-	"github.com/hugelgupf/p9/linux"
-	"github.com/hugelgupf/p9/p9"
+	"github.com/Seinra/Tether/linux"
+	"github.com/Seinra/Tether/p9"
 )
 
 // NotSymlinkFile denies Readlink with EINVAL.

@@ -12,11 +12,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/hugelgupf/p9/fsimpl/localfs"
-	"github.com/hugelgupf/p9/fsimpl/staticfs"
-	"github.com/hugelgupf/p9/fsimpl/test/rovmtests"
-	"github.com/hugelgupf/p9/fsimpl/test/vmdriver"
-	"github.com/hugelgupf/p9/p9"
+	"github.com/Seinra/Tether/fsimpl/localfs"
+	"github.com/Seinra/Tether/fsimpl/staticfs"
+	"github.com/Seinra/Tether/fsimpl/test/rovmtests"
+	"github.com/Seinra/Tether/fsimpl/test/vmdriver"
+	"github.com/Seinra/Tether/p9"
 	"github.com/hugelgupf/vmtest/govmtest"
 	"github.com/hugelgupf/vmtest/qemu"
 	"github.com/u-root/mkuimage/uimage"
@@ -71,7 +71,7 @@ func TestLinuxClient(t *testing.T) {
 
 	// Run the read tests from fsimpl/test/rovmtests.
 	govmtest.Run(t, "composefs",
-		govmtest.WithPackageToTest("github.com/hugelgupf/p9/fsimpl/test/rovmtests"),
+		govmtest.WithPackageToTest("github.com/Seinra/Tether/fsimpl/test/rovmtests"),
 		govmtest.WithUimage(
 			uimage.WithBusyboxCommands(
 				"github.com/u-root/u-root/cmds/core/dhclient",

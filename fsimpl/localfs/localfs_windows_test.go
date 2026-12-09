@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/hugelgupf/p9/p9"
+	"github.com/Seinra/Tether/p9"
 )
 
 // TestGetAttrExecutable checks that regular files on Windows are reported

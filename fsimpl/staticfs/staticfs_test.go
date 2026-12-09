@@ -17,8 +17,8 @@ package staticfs
 import (
 	"testing"
 
-	"github.com/hugelgupf/p9/fsimpl/test"
-	"github.com/hugelgupf/p9/p9"
+	"github.com/Seinra/Tether/fsimpl/test"
+	"github.com/Seinra/Tether/p9"
 )
 
 func TestReadOnlyFS(t *testing.T) {

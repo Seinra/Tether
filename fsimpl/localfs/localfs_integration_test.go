@@ -13,8 +13,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/hugelgupf/p9/fsimpl/test/vmdriver"
-	"github.com/hugelgupf/p9/p9"
+	"github.com/Seinra/Tether/fsimpl/test/vmdriver"
+	"github.com/Seinra/Tether/p9"
 	"github.com/hugelgupf/vmtest/govmtest"
 	"github.com/hugelgupf/vmtest/qemu"
 	"github.com/u-root/mkuimage/uimage"
@@ -39,7 +39,7 @@ func TestIntegration(t *testing.T) {
 
 	// Run the read-write tests from fsimpl/test/rwvm.
 	govmtest.Run(t, "localfs",
-		govmtest.WithPackageToTest("github.com/hugelgupf/p9/fsimpl/test/rwvmtests"),
+		govmtest.WithPackageToTest("github.com/Seinra/Tether/fsimpl/test/rwvmtests"),
 		govmtest.WithUimage(
 			uimage.WithBusyboxCommands(
 				"github.com/u-root/u-root/cmds/core/ls",
@@ -88,7 +88,7 @@ func TestBenchmark(t *testing.T) {
 
 	// Run the read-write tests from fsimpl/test/rwvm.
 	govmtest.Run(t, "localfs-benchmark",
-		govmtest.WithPackageToTest("github.com/hugelgupf/p9/fsimpl/test/benchmark"),
+		govmtest.WithPackageToTest("github.com/Seinra/Tether/fsimpl/test/benchmark"),
 		govmtest.WithUimage(
 			uimage.WithBusyboxCommands(
 				"github.com/u-root/u-root/cmds/core/ls",

@@ -20,9 +20,9 @@ import (
 	"sort"
 	"testing"
 
-	"github.com/hugelgupf/p9/fsimpl/templatefs"
-	"github.com/hugelgupf/p9/linux"
-	"github.com/hugelgupf/p9/p9"
+	"github.com/Seinra/Tether/fsimpl/templatefs"
+	"github.com/Seinra/Tether/linux"
+	"github.com/Seinra/Tether/p9"
 )
 
 // xattrFile is a single-node file whose extended attributes are fixed at

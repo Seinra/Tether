@@ -15,7 +15,7 @@
 package p9
 
 import (
-	"github.com/hugelgupf/p9/linux"
+	"github.com/Seinra/Tether/linux"
 )
 
 // Attacher is provided by the server.

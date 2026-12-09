@@ -19,11 +19,11 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/hugelgupf/p9/fsimpl/qids"
-	"github.com/hugelgupf/p9/fsimpl/readdir"
-	"github.com/hugelgupf/p9/fsimpl/templatefs"
-	"github.com/hugelgupf/p9/linux"
-	"github.com/hugelgupf/p9/p9"
+	"github.com/Seinra/Tether/fsimpl/qids"
+	"github.com/Seinra/Tether/fsimpl/readdir"
+	"github.com/Seinra/Tether/fsimpl/templatefs"
+	"github.com/Seinra/Tether/linux"
+	"github.com/Seinra/Tether/p9"
 	"golang.org/x/exp/maps"
 	"golang.org/x/exp/slices"
 )

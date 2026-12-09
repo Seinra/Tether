@@ -3,8 +3,8 @@
 package localfs
 
 import (
-	"github.com/hugelgupf/p9/fsimpl/xattr"
-	"github.com/hugelgupf/p9/p9"
+	"github.com/Seinra/Tether/fsimpl/xattr"
+	"github.com/Seinra/Tether/p9"
 	"golang.org/x/sys/unix"
 )
 

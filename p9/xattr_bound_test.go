@@ -9,7 +9,7 @@ import (
 	"net"
 	"testing"
 
-	"github.com/hugelgupf/p9/linux"
+	"github.com/Seinra/Tether/linux"
 	"github.com/u-root/uio/ulog/ulogtest"
 )
 

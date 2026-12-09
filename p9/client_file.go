@@ -22,7 +22,7 @@ import (
 	"strings"
 	"sync/atomic"
 
-	"github.com/hugelgupf/p9/linux"
+	"github.com/Seinra/Tether/linux"
 )
 
 // Attach attaches to a server.
