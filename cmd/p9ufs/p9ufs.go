@@ -90,6 +90,10 @@ func main() {
 		opts = append(opts, p9.WithServerLogger(ulog.Log))
 	}
 	// Run the server.
+	// Best-effort close of pooled exec-mode sidecar DBs on graceful return.
+	// Gneiss is crash-safe by design (no recovery needed), and there is no
+	// signal handler in this binary — a killed process simply skips this.
+	defer func() { _ = localfs.CloseModeStores() }()
 	s := p9.NewServer(localfs.Attacher(*root), opts...)
 	s.Serve(serverSocket)
 }
