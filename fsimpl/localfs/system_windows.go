@@ -19,8 +19,12 @@ func localToQid(path string, info os.FileInfo) (uint64, error) {
 	}
 
 	var (
-		access     uint32 // none; we only need metadata
-		sharemode  uint32
+		access uint32 // none; we only need metadata
+		// Final flag set for metadata opens (T1): access NONE (metadata
+		// only), share READ|WRITE|DELETE. FILE_SHARE_DELETE is required so
+		// a lookup never blocks a later composer rename/replace on NTFS;
+		// pre-existing READ/WRITE sharing is kept.
+		sharemode  uint32 = windows.FILE_SHARE_READ | windows.FILE_SHARE_WRITE | windows.FILE_SHARE_DELETE
 		createmode uint32 = windows.OPEN_EXISTING
 		attribute  uint32 = windows.FILE_ATTRIBUTE_NORMAL
 	)

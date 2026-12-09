@@ -168,6 +168,10 @@ func (l *Local) Close() error {
 }
 
 // Open implements p9.File.Open.
+//
+// Data-open share set (T1): READ|WRITE|DELETE via openLocalFile — see
+// rename_windows.go (Windows) / rename_unix.go (passthrough) for the
+// per-site flag sets.
 func (l *Local) Open(mode p9.OpenFlags) (p9.QID, uint32, error) {
 	qid, _, err := l.info()
 	if err != nil {
@@ -175,7 +179,9 @@ func (l *Local) Open(mode p9.OpenFlags) (p9.QID, uint32, error) {
 	}
 
 	// Do the actual open.
-	f, err := os.OpenFile(l.path, int(mode), 0)
+	// Windows gain FILE_SHARE_DELETE here (Go's os.OpenFile only shares
+	// READ|WRITE); Linux stays os.OpenFile byte-identical.
+	f, err := openLocalFile(l.path, int(mode), 0)
 	if err != nil {
 		return qid, 0, err
 	}
@@ -206,9 +212,14 @@ func (l *Local) WriteAt(p []byte, offset int64) (int, error) {
 }
 
 // Create implements p9.File.Create.
+//
+// Data-open share set (T1): READ|WRITE|DELETE via openLocalFile — see
+// rename_windows.go (Windows) / rename_unix.go (passthrough).
 func (l *Local) Create(name string, mode p9.OpenFlags, permissions p9.FileMode, _ p9.UID, _ p9.GID) (p9.File, p9.QID, uint32, error) {
 	newName := path.Join(l.path, name)
-	f, err := os.OpenFile(newName, int(mode)|os.O_CREATE|os.O_EXCL, os.FileMode(permissions))
+	// Windows gain FILE_SHARE_DELETE here (Go's os.OpenFile only shares
+	// READ|WRITE); Linux stays os.OpenFile byte-identical.
+	f, err := openLocalFile(newName, int(mode)|os.O_CREATE|os.O_EXCL, os.FileMode(permissions))
 	if err != nil {
 		return nil, p9.QID{}, 0, err
 	}
@@ -254,11 +265,16 @@ func (l *Local) Link(target p9.File, newname string) error {
 }
 
 // RenameAt implements p9.File.RenameAt.
+//
+// Windows: POSIX rename by handle (SetFileInformationByHandle +
+// replace-existing, same volume) with os.Rename fallback for
+// out-of-volume moves (T2; see rename_windows.go). Linux stays os.Rename
+// byte-identical (see rename_unix.go).
 func (l *Local) RenameAt(oldName string, newDir p9.File, newName string) error {
 	oldPath := path.Join(l.path, oldName)
 	newPath := path.Join(newDir.(*Local).path, newName)
 
-	return os.Rename(oldPath, newPath)
+	return renameFile(oldPath, newPath)
 }
 
 // Readlink implements p9.File.Readlink.
