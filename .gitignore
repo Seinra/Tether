@@ -1,0 +1,17 @@
+# Tether local-only paths — machine never ships these (loop Rule 14).
+# Policy: .private (Conduit store manifest). Every artifact glob here
+# is mirrored there; same migration, same commit.
+# Agent loop + ODD artifacts (never committed as bytes, pool-side only).
+TETHER_LOOP.md
+loop-config.yaml
+.loop-modules/**
+odd/**
+evidence/
+*.log
+# Conduit runtime (pool + ephemeral job worktrees): gitignore-only, never .private.
+.conduit-pool/
+.conduit-worktrees/
+# Local tool state (indexes, caches): machine-only, never committed.
+.codegraph/
+.crystallize/
+.zvec-grep/

@@ -1,0 +1,4 @@
+# Enforce LF in workflow blobs: CRLF breaks `\` continuations on Linux
+# runners behind core.autocrlf (gh-actions skill hard rule).
+*.yml text eol=lf
+*.yaml text eol=lf
