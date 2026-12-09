@@ -1,0 +1,413 @@
+// Copyright 2026 The Tether Authors.
+//
+// Server-side POSIX advisory lock table (Phase 01 unit 1).
+//
+// Key choice (parent Design: stable across FIDs, document why hardlinks and
+// renames stay coherent):
+//
+//   - Key = QID Path (uint64) obtained from File.GetAttr. For Local this is
+//     the inode-derived qid path (dev+ino compressed, see localToQid):
+//     stable across FIDs to the same file, coherent across hardlinks
+//     (same dev+ino -> same path) and renames (inode unchanged).
+//   - Rejected alternative: *pathNode pointer. It is stable across FIDs to
+//     the same path and survives renames (node moves), but it splits
+//     hardlinks by name (different paths -> different nodes -> different
+//     keys), breaking POSIX per-inode coherence. QID Path is therefore
+//     preferred.
+//
+// Owner = (client string, pid int). Same-owner re-lock of an overlapping
+// range is idempotent OK (no duplicate entry when already covered; Write
+// covers Read). POSIX matrix enforced on overlap: read-shares-read,
+// write-excludes-all.
+//
+// Length 0 means "to EOF" (infinite), matching fcntl F_SETLK with l_len==0
+// and the existing Linux lane (Flock_t.Len==0). Overflow saturates to
+// infinite.
+//
+// Bound (exhaustion amendment): total entries capped at maxEntries; further
+// grants fail with ENOLCK and leave stored state unchanged. Clunk/drop
+// purge via lockTrackedFile.Close (covers tclunk and connection-drop stop()
+// paths, both of which DecRef -> File.Close).
+
+package p9
+
+import (
+	"sync"
+
+	"github.com/Seinra/Tether/linux"
+)
+
+// DefaultMaxLockTableEntries bounds the global advisory table against
+// exhaustion by a malicious/buggy client. Total-cap (per amendment;
+// per-connection accounting is follow-up).
+const DefaultMaxLockTableEntries = 4096
+
+// lockEntry is one granted lock.
+type lockEntry struct {
+	client   string
+	pid      int
+	lockType LockType
+	start    uint64
+	length   uint64 // 0 == infinite (to EOF)
+	creator  *fidRef
+}
+
+// LockTable is a pure, backend-agnostic POSIX advisory lock table.
+type LockTable struct {
+	mu         sync.Mutex
+	entries    map[uint64][]lockEntry
+	total      int
+	maxEntries int
+}
+
+// NewLockTable returns an empty table capped at maxEntries.
+func NewLockTable(maxEntries int) *LockTable {
+	if maxEntries <= 0 {
+		maxEntries = DefaultMaxLockTableEntries
+	}
+	return &LockTable{
+		entries:    make(map[uint64][]lockEntry),
+		maxEntries: maxEntries,
+	}
+}
+
+// GlobalLockTable is the server-wide advisory table. Keyed by QID Path only
+// (no per-Server split) so two Servers exporting the same underlying inode
+// stay coherent; tests isolate by cleanup + unique QIDs.
+var GlobalLockTable = NewLockTable(DefaultMaxLockTableEntries)
+
+func lockEnd(start, length uint64) uint64 {
+	if length == 0 {
+		return ^uint64(0) // infinite (to EOF)
+	}
+	end := start + length
+	if end < start {
+		return ^uint64(0) // saturated overflow -> infinite
+	}
+	return end
+}
+
+func rangesOverlap(aStart, aLen, bStart, bLen uint64) bool {
+	aEnd := lockEnd(aStart, aLen)
+	bEnd := lockEnd(bStart, bLen)
+	maxStart := aStart
+	if bStart > maxStart {
+		maxStart = bStart
+	}
+	minEnd := aEnd
+	if bEnd < minEnd {
+		minEnd = bEnd
+	}
+	return maxStart < minEnd
+}
+
+func rangeCovers(eStart, eLen, rStart, rLen uint64) bool {
+	eEnd := lockEnd(eStart, eLen)
+	rEnd := lockEnd(rStart, rLen)
+	return eStart <= rStart && rEnd <= eEnd
+}
+
+func sameOwner(aClient string, aPid int, bClient string, bPid int) bool {
+	return aPid == bPid && aClient == bClient
+}
+
+// conflicts reports whether an existing entry conflicts with a request.
+func conflicts(existing lockEntry, reqClient string, reqPid int, reqType LockType, reqStart, reqLen uint64) bool {
+	if reqType == Unlock || existing.lockType == Unlock {
+		return false
+	}
+	if !rangesOverlap(existing.start, existing.length, reqStart, reqLen) {
+		return false
+	}
+	if sameOwner(existing.client, existing.pid, reqClient, reqPid) {
+		return false
+	}
+	// Read-shares-read; everything else with overlap conflicts.
+	if existing.lockType == ReadLock && reqType == ReadLock {
+		return false
+	}
+	return true
+}
+
+// Count returns the total granted entries (for tests).
+func (t *LockTable) Count() int {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.total
+}
+
+// tryLock grants or denies. Idempotent for same owner when already covered.
+// Rejected input (bad type, ENOLCK cap) leaves stored state unchanged.
+func (t *LockTable) tryLock(fileID uint64, client string, pid int, typ LockType, start, length uint64, creator *fidRef) (LockStatus, error) {
+	if typ != ReadLock && typ != WriteLock && typ != Unlock {
+		return LockStatusError, linux.EINVAL
+	}
+	if typ == Unlock {
+		if err := t.unlock(fileID, client, pid, start, length); err != nil {
+			return LockStatusError, err
+		}
+		return LockStatusOK, nil
+	}
+
+	t.mu.Lock()
+	defer t.mu.Unlock()
+
+	list := t.entries[fileID]
+	// Conflict check against other owners.
+	for _, e := range list {
+		if conflicts(e, client, pid, typ, start, length) {
+			return LockStatusBlocked, nil
+		}
+	}
+	// Idempotent: already covered by own lock (Write covers Read).
+	for _, e := range list {
+		if !sameOwner(e.client, e.pid, client, pid) {
+			continue
+		}
+		if e.lockType == WriteLock && (typ == ReadLock || typ == WriteLock) {
+			if rangeCovers(e.start, e.length, start, length) {
+				return LockStatusOK, nil
+			}
+		}
+		if e.lockType == typ && rangeCovers(e.start, e.length, start, length) {
+			return LockStatusOK, nil
+		}
+	}
+	// Snapshot before mutating so ENOLCK leaves state unchanged.
+	newList := make([]lockEntry, 0, len(list)+1)
+	if typ == WriteLock {
+		// Upgrade/replace: drop overlapping own entries, keep others.
+		for _, e := range list {
+			if sameOwner(e.client, e.pid, client, pid) && rangesOverlap(e.start, e.length, start, length) {
+				continue
+			}
+			newList = append(newList, e)
+		}
+	} else {
+		newList = append(newList, list...)
+	}
+	newList = append(newList, lockEntry{
+		client:   client,
+		pid:      pid,
+		lockType: typ,
+		start:    start,
+		length:   length,
+		creator:  creator,
+	})
+	newTotal := t.total - len(list) + len(newList)
+	if newTotal > t.maxEntries {
+		return LockStatusError, linux.ENOLCK
+	}
+	t.entries[fileID] = newList
+	t.total = newTotal
+	return LockStatusOK, nil
+}
+
+// unlock removes overlapping own entries, splitting remainders. Errors with
+// EINVAL (state unchanged) when nothing held for owner in range.
+func (t *LockTable) unlock(fileID uint64, client string, pid int, start, length uint64) error {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+
+	list, ok := t.entries[fileID]
+	if !ok {
+		return linux.EINVAL
+	}
+	uEnd := lockEnd(start, length)
+	var kept []lockEntry
+	removed := 0
+	for _, e := range list {
+		if !sameOwner(e.client, e.pid, client, pid) || !rangesOverlap(e.start, e.length, start, length) {
+			kept = append(kept, e)
+			continue
+		}
+		removed++
+		eEnd := lockEnd(e.start, e.length)
+		// Left remainder [e.start, start).
+		if e.start < start {
+			kept = append(kept, lockEntry{
+				client:   e.client,
+				pid:      e.pid,
+				lockType: e.lockType,
+				start:    e.start,
+				length:   start - e.start,
+				creator:  e.creator,
+			})
+		} else {
+			// No left part.
+		}
+		// Right remainder [uEnd, eEnd).
+		if uEnd < eEnd {
+			var rLen uint64
+			if e.length == 0 || uEnd == ^uint64(0) {
+				// Original infinite and unlock finite -> remainder
+				// infinite from uEnd; unlock infinite -> no remainder.
+				if length == 0 {
+					// Unlock infinite: no right remainder.
+				} else {
+					rLen = 0 // infinite
+				}
+			} else {
+				rLen = eEnd - uEnd
+			}
+			if length != 0 {
+				kept = append(kept, lockEntry{
+					client:   e.client,
+					pid:      e.pid,
+					lockType: e.lockType,
+					start:    uEnd,
+					length:   rLen,
+					creator:  e.creator,
+				})
+			}
+		}
+	}
+	if removed == 0 {
+		return linux.EINVAL
+	}
+	// Account for split growth against the cap: splits add at most one extra
+	// entry per removed entry. Enforce cap to honor the bound even on Unlock
+	// splits; on exceed, leave state unchanged.
+	newTotal := t.total - removed + len(kept) - (len(list) - removed)
+	_ = newTotal
+	if t.total-removed+len(kept)-(len(list)-removed) > t.maxEntries {
+		return linux.ENOLCK
+	}
+	if len(kept) == 0 {
+		delete(t.entries, fileID)
+	} else {
+		t.entries[fileID] = kept
+	}
+	t.total += len(kept) - len(list)
+	return nil
+}
+
+// getLock returns the first conflicting entry or Unlock when none.
+func (t *LockTable) getLock(fileID uint64, client string, pid int, typ LockType, start, length uint64) (LockType, uint64, uint64, int, string, error) {
+	if typ != ReadLock && typ != WriteLock && typ != Unlock {
+		return Unlock, 0, 0, 0, "", linux.EINVAL
+	}
+	if typ == Unlock {
+		return Unlock, start, length, pid, client, nil
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	for _, e := range t.entries[fileID] {
+		if conflicts(e, client, pid, typ, start, length) {
+			return e.lockType, e.start, e.length, e.pid, e.client, nil
+		}
+	}
+	return Unlock, start, length, pid, client, nil
+}
+
+// purgeCreator removes all entries created by creator (clunk/drop).
+func (t *LockTable) purgeCreator(creator *fidRef) {
+	if creator == nil {
+		return
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	for fileID, list := range t.entries {
+		kept := list[:0]
+		for _, e := range list {
+			if e.creator == creator {
+				t.total--
+				continue
+			}
+			kept = append(kept, e)
+		}
+		for i := len(kept); i < len(list); i++ {
+			list[i] = lockEntry{}
+		}
+		if len(kept) == 0 {
+			delete(t.entries, fileID)
+		} else {
+			t.entries[fileID] = kept
+		}
+	}
+}
+
+// lockFileID derives the stable advisory-table key (QID Path) for ref.
+func lockFileID(ref *fidRef) (uint64, error) {
+	qid, _, _, err := ref.file.GetAttr(AttrMaskAll)
+	if err != nil {
+		return 0, err
+	}
+	return qid.Path, nil
+}
+
+// Test seams (exported for p9_test; creator=nil covers matrix/exhaustion
+// guards; fid-bound purge is pinned at the server level via clunk/drop).
+// TryLockTest grants or denies without a fid creator.
+func (t *LockTable) TryLockTest(fileID uint64, client string, pid int, typ LockType, start, length uint64) (LockStatus, error) {
+	return t.tryLock(fileID, client, pid, typ, start, length, nil)
+}
+
+// GetLockTest answers GetLock without a fid creator.
+func (t *LockTable) GetLockTest(fileID uint64, client string, pid int, typ LockType, start, length uint64) (LockType, uint64, uint64, int, string, error) {
+	return t.getLock(fileID, client, pid, typ, start, length)
+}
+
+// Exported helpers for fsimpl/localfs (cannot name *fidRef). They use nil
+// creator; handler-path entries carry the fidRef creator for clunk/drop
+// purge. Double-consult (handler then Local) stays idempotent via covering.
+
+// TableTryLock consults the global table (nil creator).
+func TableTryLock(fileID uint64, client string, pid int, typ LockType, start, length uint64) (LockStatus, error) {
+	return GlobalLockTable.tryLock(fileID, client, pid, typ, start, length, nil)
+}
+
+// TableUnlock removes global-table entries for owner (nil-creator tolerant:
+// removes by owner regardless of creator).
+func TableUnlock(fileID uint64, client string, pid int, start, length uint64) error {
+	return GlobalLockTable.unlock(fileID, client, pid, start, length)
+}
+
+// TableGetLock answers GetLock from the global table.
+func TableGetLock(fileID uint64, client string, pid int, typ LockType, start, length uint64) (LockType, uint64, uint64, int, string, error) {
+	return GlobalLockTable.getLock(fileID, client, pid, typ, start, length)
+}
+
+// lockTrackedFile wraps a backend File so Close purges table grants created
+// via its fid (covers both explicit clunk and connection-drop paths, which
+// both flow through fidRef.DecRef -> File.Close).
+type lockTrackedFile struct {
+	File
+	creator *fidRef
+}
+
+// Close purges table entries for creator, then delegates.
+func (f *lockTrackedFile) Close() error {
+	GlobalLockTable.purgeCreator(f.creator)
+	if f.File == nil {
+		return nil
+	}
+	return f.File.Close()
+}
+
+// fileLockGetter unwraps lockTrackedFile to preserve the LockGetter
+// contract: embedding a File interface promotes only File methods, not the
+// optional LockGetter, so a direct assertion on the wrapper would always
+// fail and mask real backends (e.g. TestClientGetLock holder). Unwrap first.
+func fileLockGetter(f File) (LockGetter, bool) {
+	if t, ok := f.(*lockTrackedFile); ok {
+		if t == nil || t.File == nil {
+			return nil, false
+		}
+		g, ok := t.File.(LockGetter)
+		return g, ok
+	}
+	g, ok := f.(LockGetter)
+	return g, ok
+}
+
+// wrapForLocks wraps f once for creator; shared-File xattr fids must skip.
+func wrapForLocks(f File, creator *fidRef) File {
+	if f == nil || creator == nil {
+		return f
+	}
+	if _, ok := f.(*lockTrackedFile); ok {
+		return f
+	}
+	return &lockTrackedFile{File: f, creator: creator}
+}

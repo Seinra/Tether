@@ -135,7 +135,13 @@ func localToQid(_ string, fi os.FileInfo) (uint64, error) {
 	return q.(uint64), nil
 }
 
-// lock implements p9.File.Lock.
+// lock implements p9.File.Lock: table-first, then real flock (Linux lane
+// preserved after a table grant; Unlock clears both). Table conflicts deny
+// without touching the kernel; kernel Blocks roll the table grant back.
+// Unlock is permissive on the table half (ignores not-held) for handler
+// plus Local double-delegate idempotence; genuine non-held rejection lives
+// at the p9 table/handler layer. EBADF/Reclaim/invalid-type behavior
+// preserved with no table mutation.
 func (l *Local) lock(pid int, locktype p9.LockType, flags p9.LockFlags, start, length uint64, client string) (p9.LockStatus, error) {
 	if l.file == nil {
 		return p9.LockStatusError, unix.EBADF
@@ -160,6 +166,24 @@ func (l *Local) lock(pid int, locktype p9.LockType, flags p9.LockFlags, start, l
 	default:
 		return p9.LockStatusError, unix.ENOSYS
 	}
+	// Table-first (advisory coherence). No table mutation on the
+	// early-return paths above.
+	fileID, err := localFileID(l)
+	if err != nil {
+		return p9.LockStatusError, err
+	}
+	if locktype == p9.Unlock {
+		// Permissive table half for handler+Local double-delegate.
+		_ = p9.TableUnlock(fileID, client, pid, start, length)
+	} else {
+		tableStatus, err := p9.TableTryLock(fileID, client, pid, locktype, start, length)
+		if err != nil {
+			return p9.LockStatusError, err
+		}
+		if tableStatus == p9.LockStatusBlocked {
+			return p9.LockStatusBlocked, nil
+		}
+	}
 	lk := &unix.Flock_t{
 		Type:   t,
 		Whence: io.SeekStart,
@@ -168,7 +192,15 @@ func (l *Local) lock(pid int, locktype p9.LockType, flags p9.LockFlags, start, l
 	}
 	if err := unix.FcntlFlock(l.file.Fd(), cmd, lk); err != nil {
 		if errors.Is(err, unix.EAGAIN) || errors.Is(err, unix.EACCES) {
+			// Kernel denial rolls back the table grant (grant path only;
+			// Unlock already cleared the table half).
+			if locktype != p9.Unlock {
+				_ = p9.TableUnlock(fileID, client, pid, start, length)
+			}
 			return p9.LockStatusBlocked, nil
+		}
+		if locktype != p9.Unlock {
+			_ = p9.TableUnlock(fileID, client, pid, start, length)
 		}
 		return p9.LockStatusError, err
 	}

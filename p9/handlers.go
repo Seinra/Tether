@@ -270,6 +270,8 @@ func (t *tattach) handle(cs *connState) message {
 		mode:     attr.Mode.FileType(),
 		pathNode: cs.server.pathTree,
 	}
+	// Wrap for advisory-lock clunk/drop purge (both flow via DecRef->Close).
+	root.file = wrapForLocks(root.file, root)
 	defer root.DecRef()
 
 	// Attach the root?
@@ -387,6 +389,9 @@ func (t *tlcreate) do(cs *connState, uid UID) (*rlcreate, error) {
 			mode:      ModeRegular,
 			pathNode:  ref.pathNode.pathNodeFor(t.Name),
 		}
+		// Wrap for advisory-lock purge; InsertFID replacement closes the old
+		// fid via DecRef->Close, which purges via the wrapper.
+		newRef.file = wrapForLocks(newRef.file, newRef)
 		ref.pathNode.addChild(newRef, t.Name)
 		ref.IncRef() // Acquire parent reference.
 		return nil
@@ -1122,9 +1127,42 @@ func (t *tlock) handle(cs *connState) message {
 	}
 	defer ref.DecRef()
 
-	status, err := ref.file.Lock(int(t.PID), t.Type, t.Flags, t.Start, t.Length, t.Client)
+	// Table-first: derive stable file identity (QID Path) for coherence
+	// across FIDs (locktable.go: QID-Path key; hardlink/rename coherent).
+	// Rejected table input leaves state unchanged (no delegate).
+	fileID, err := lockFileID(ref)
 	if err != nil {
 		return newErr(err)
+	}
+	ownerClient := t.Client
+	ownerPID := int(t.PID)
+	if t.Type == Unlock {
+		if _, err := GlobalLockTable.tryLock(fileID, ownerClient, ownerPID, Unlock, t.Start, t.Length, ref); err != nil {
+			return newErr(err)
+		}
+		status, err := ref.file.Lock(ownerPID, Unlock, t.Flags, t.Start, t.Length, ownerClient)
+		if err != nil {
+			return newErr(err)
+		}
+		return &rlock{Status: status}
+	}
+	// Table-first deny: conflicting grant returns Blocked without delegating.
+	// Rejected input (bad type, ENOLCK cap) returns Rerror with state unchanged.
+	tableStatus, err := GlobalLockTable.tryLock(fileID, ownerClient, ownerPID, t.Type, t.Start, t.Length, ref)
+	if err != nil {
+		return newErr(err)
+	}
+	if tableStatus == LockStatusBlocked {
+		return &rlock{Status: LockStatusBlocked}
+	}
+	status, err := ref.file.Lock(ownerPID, t.Type, t.Flags, t.Start, t.Length, ownerClient)
+	if err != nil {
+		// Best-effort rollback of the table grant on backend failure.
+		_, _ = GlobalLockTable.tryLock(fileID, ownerClient, ownerPID, Unlock, t.Start, t.Length, ref)
+		return newErr(err)
+	}
+	if status == LockStatusBlocked {
+		_, _ = GlobalLockTable.tryLock(fileID, ownerClient, ownerPID, Unlock, t.Start, t.Length, ref)
 	}
 	return &rlock{Status: status}
 }
@@ -1138,7 +1176,18 @@ func (t *tgetlock) handle(cs *connState) message {
 	}
 	defer ref.DecRef()
 
-	g, ok := ref.file.(LockGetter)
+	// Table answers first: coherent across FIDs even when the backend does
+	// not implement LockGetter. Default-Unlock contract preserved when the
+	// table holds no conflict (falls through to LockGetter/default below).
+	if fileID, err := lockFileID(ref); err == nil {
+		if typ, start, length, pid, client, err := GlobalLockTable.getLock(fileID, t.Client, int(t.PID), t.Type, t.Start, t.Length); err == nil && typ != Unlock {
+			return &rgetlock{Type: typ, Start: start, Length: length, PID: int32(pid), Client: client}
+		} else if err != nil {
+			return newErr(err)
+		}
+	}
+
+	g, ok := fileLockGetter(ref.file)
 	if !ok {
 		// Nothing tracks locks for this file, so nothing can conflict.
 		return &rgetlock{Type: Unlock, Start: t.Start, Length: t.Length, PID: t.PID, Client: t.Client}
@@ -1231,6 +1280,8 @@ func doWalk(cs *connState, ref *fidRef, names []string, getattr bool) (qids []QI
 				mode:     ref.mode,
 				pathNode: ref.pathNode,
 			}
+			// Wrap clone for lock purge (clunk/drop via Close).
+			newRef.file = wrapForLocks(newRef.file, newRef)
 			if !ref.hasParent() {
 				if !newRef.isDeleted() {
 					// Add only if a non-root node; the same node.
@@ -1290,6 +1341,8 @@ func doWalk(cs *connState, ref *fidRef, names []string, getattr bool) (qids []QI
 				mode:     attr.Mode.FileType(),
 				pathNode: walkRef.pathNode.pathNodeFor(names[i]),
 			}
+			// Wrap walk step for lock purge.
+			newRef.file = wrapForLocks(newRef.file, newRef)
 			walkRef.pathNode.addChild(newRef, names[i])
 			// We allow our walk reference to become the new parent
 			// reference here and so we don't IncRef. Instead, just

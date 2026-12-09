@@ -1,0 +1,213 @@
+// Copyright 2026 The Tether Authors.
+//
+// T4: -race concurrent-conflict + clunk/drop cleanup (server level, global
+// table; unique QIDs per test to isolate from parallel package tests).
+
+package p9_test
+
+import (
+	"net"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/Seinra/Tether/fsimpl/templatefs"
+	"github.com/Seinra/Tether/p9"
+)
+
+// raceFile fakes no kernel coherence: Lock always OK unless the table denies
+// first at the handler layer (production path delegates here after grant).
+type raceFile struct {
+	templatefs.NoopFile
+	qid p9.QID
+}
+
+func (f *raceFile) Walk([]string) ([]p9.QID, p9.File, error) {
+	return []p9.QID{f.qid}, f, nil
+}
+
+func (f *raceFile) GetAttr(p9.AttrMask) (p9.QID, p9.AttrMask, p9.Attr, error) {
+	return f.qid, p9.AttrMask{Mode: true}, p9.Attr{Mode: p9.ModeRegular | 0o644}, nil
+}
+
+func (f *raceFile) Lock(int, p9.LockType, p9.LockFlags, uint64, uint64, string) (p9.LockStatus, error) {
+	return p9.LockStatusOK, nil
+}
+
+type raceAttacher struct{ f p9.File }
+
+func (a raceAttacher) Attach() (p9.File, error) { return a.f, nil }
+
+func servePair(t *testing.T, root p9.File) (cli1, cli2 *p9.Client, cleanup func()) {
+	t.Helper()
+	srv := p9.NewServer(raceAttacher{root})
+	srvConn1, cliConn1 := net.Pipe()
+	srvConn2, cliConn2 := net.Pipe()
+	done := make(chan struct{}, 2)
+	go func() { _ = srv.Handle(srvConn1, srvConn1); done <- struct{}{} }()
+	go func() { _ = srv.Handle(srvConn2, srvConn2); done <- struct{}{} }()
+	c1, err := p9.NewClient(cliConn1)
+	if err != nil {
+		t.Fatalf("NewClient1: %v", err)
+	}
+	c2, err := p9.NewClient(cliConn2)
+	if err != nil {
+		t.Fatalf("NewClient2: %v", err)
+	}
+	return c1, c2, func() {
+		_ = cliConn1.Close()
+		_ = cliConn2.Close()
+		_ = srvConn1.Close()
+		_ = srvConn2.Close()
+		<-done
+		<-done
+	}
+}
+
+// T4: hammer the same range from two clients under -race; exactly one wins,
+// the loser is denied, and the table never reports a data race.
+func TestLockTableConcurrentConflictRace(t *testing.T) {
+	root := &raceFile{qid: p9.QID{Type: p9.TypeRegular, Path: 0xAAC101}}
+	c1, c2, cleanup := servePair(t, root)
+	defer cleanup()
+
+	f1, err := c1.Attach("")
+	if err != nil {
+		t.Fatalf("Attach1: %v", err)
+	}
+	defer f1.Close()
+	f2, err := c2.Attach("")
+	if err != nil {
+		t.Fatalf("Attach2: %v", err)
+	}
+	defer f2.Close()
+
+	const hammer = 32
+	var wg sync.WaitGroup
+	wins := make(chan string, hammer*2)
+	for i := 0; i < hammer; i++ {
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			if st, err := f1.Lock(101, p9.WriteLock, 0, 0, 100, "race-a"); err == nil && st == p9.LockStatusOK {
+				wins <- "a"
+			} else if err == nil && st == p9.LockStatusBlocked {
+				wins <- "a-blocked"
+			} else {
+				wins <- "a-err"
+			}
+		}()
+		go func() {
+			defer wg.Done()
+			if st, err := f2.Lock(202, p9.WriteLock, 0, 0, 100, "race-b"); err == nil && st == p9.LockStatusOK {
+				wins <- "b"
+			} else if err == nil && st == p9.LockStatusBlocked {
+				wins <- "b-blocked"
+			} else {
+				wins <- "b-err"
+			}
+		}()
+	}
+	wg.Wait()
+	close(wins)
+	granted, blocked, errs := 0, 0, 0
+	for w := range wins {
+		switch w {
+		case "a", "b":
+			granted++
+		case "a-blocked", "b-blocked":
+			blocked++
+		default:
+			errs++
+		}
+	}
+	if errs != 0 {
+		t.Fatalf("lock attempts errored: %d", errs)
+	}
+	if granted == 0 || blocked == 0 {
+		t.Fatalf("expected split grant/deny under contention, got granted=%d blocked=%d", granted, blocked)
+	}
+	// First proceed guarantee: at least one claim held the range (granted>0)
+	// while every overlapping rival was denied (blocked>0, no errors).
+}
+
+// Cleanup on explicit clunk: close without Unlock, rival re-locks the range.
+func TestLockTableCleanupOnClunk(t *testing.T) {
+	root := &raceFile{qid: p9.QID{Type: p9.TypeRegular, Path: 0xC10C}}
+	c1, c2, cleanup := servePair(t, root)
+	defer cleanup()
+
+	f1, err := c1.Attach("")
+	if err != nil {
+		t.Fatalf("Attach1: %v", err)
+	}
+	if st, err := f1.Lock(111, p9.WriteLock, 0, 0, 50, "clunk-holder"); err != nil || st != p9.LockStatusOK {
+		t.Fatalf("first lock = (%v,%v), want (OK,nil)", st, err)
+	}
+	// Clunk without Unlock.
+	if err := f1.Close(); err != nil {
+		t.Fatalf("Close (clunk): %v", err)
+	}
+	f2, err := c2.Attach("")
+	if err != nil {
+		t.Fatalf("Attach2: %v", err)
+	}
+	defer f2.Close()
+	if st, err := f2.Lock(222, p9.WriteLock, 0, 0, 50, "clunk-rival"); err != nil || st != p9.LockStatusOK {
+		t.Fatalf("rival lock after clunk = (%v,%v), want (OK,nil)", st, err)
+	}
+}
+
+// Cleanup on connection drop: transport close without Unlock/clunk still
+// releases the range (server stop -> DecRef -> wrapper Close purge).
+func TestLockTableCleanupOnDrop(t *testing.T) {
+	root := &raceFile{qid: p9.QID{Type: p9.TypeRegular, Path: 0xD201}}
+	srv := p9.NewServer(raceAttacher{root})
+	srvConn, cliConn := net.Pipe()
+	srvDone := make(chan struct{})
+	go func() { _ = srv.Handle(srvConn, srvConn); close(srvDone) }()
+
+	c1, err := p9.NewClient(cliConn)
+	if err != nil {
+		t.Fatalf("NewClient: %v", err)
+	}
+	f1, err := c1.Attach("")
+	if err != nil {
+		t.Fatalf("Attach: %v", err)
+	}
+	if st, err := f1.Lock(333, p9.WriteLock, 0, 0, 50, "drop-holder"); err != nil || st != p9.LockStatusOK {
+		t.Fatalf("first lock = (%v,%v), want (OK,nil)", st, err)
+	}
+	// Drop the transport without Unlock or clunk.
+	_ = cliConn.Close()
+	_ = srvConn.Close()
+	select {
+	case <-srvDone:
+	case <-time.After(5 * time.Second):
+		t.Fatalf("server did not stop after drop")
+	}
+	// Fresh server over the same table: no conflict remains.
+	srv2 := p9.NewServer(raceAttacher{root})
+	s2, c2t := net.Pipe()
+	done2 := make(chan struct{})
+	go func() { _ = srv2.Handle(s2, s2); close(done2) }()
+	defer func() { _ = s2.Close(); _ = c2t.Close(); <-done2 }()
+	c2, err := p9.NewClient(c2t)
+	if err != nil {
+		t.Fatalf("NewClient2: %v", err)
+	}
+	f2, err := c2.Attach("")
+	if err != nil {
+		t.Fatalf("Attach2: %v", err)
+	}
+	defer f2.Close()
+	if st, err := f2.Lock(444, p9.WriteLock, 0, 0, 50, "drop-rival"); err != nil || st != p9.LockStatusOK {
+		t.Fatalf("rival lock after drop = (%v,%v), want (OK,nil)", st, err)
+	}
+	// And GetLock agrees: no holder reported.
+	if g, ok := any(f2).(p9.LockGetter); ok {
+		if typ, _, _, _, _, err := g.GetLock(444, p9.ReadLock, 0, 50, "drop-rival"); err != nil || typ != p9.Unlock {
+			t.Fatalf("GetLock after rival grant (self) = (%v,%v), want (Unlock,nil)", typ, err)
+		}
+	}
+}

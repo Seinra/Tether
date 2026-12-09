@@ -42,10 +42,28 @@ func localToQid(path string, info os.FileInfo) (uint64, error) {
 	return x, nil
 }
 
-// lock implements p9.File.Lock.
-// As in FreeBSD NFS locking, we just say "sure, we did it" without actually
-// doing anything; this lock design makes even less sense on Windows than
-// it does on Linux (pid? really? what were they thinking?)
+// lock implements p9.File.Lock via the server-side advisory table.
+// ENOSYS stub retired on this path only: the table verdict is authoritative
+// on Windows (no kernel POSIX lane). Unlock is permissive here (ignores
+// not-held) for handler+Local double-delegate idempotence; rejection of a
+// genuinely non-held Unlock is enforced at the p9 table/handler layer
+// (TableUnlock/Handler return EINVAL with state unchanged). Invalid types
+// are rejected with EINVAL without mutating stored state.
 func (l *Local) lock(pid int, locktype p9.LockType, flags p9.LockFlags, start, length uint64, client string) (p9.LockStatus, error) {
-	return p9.LockStatusOK, linux.ENOSYS
+	if locktype != p9.ReadLock && locktype != p9.WriteLock && locktype != p9.Unlock {
+		return p9.LockStatusError, linux.EINVAL
+	}
+	fileID, err := localFileID(l)
+	if err != nil {
+		return p9.LockStatusError, err
+	}
+	if locktype == p9.Unlock {
+		_ = p9.TableUnlock(fileID, client, pid, start, length)
+		return p9.LockStatusOK, nil
+	}
+	status, err := p9.TableTryLock(fileID, client, pid, locktype, start, length)
+	if err != nil {
+		return p9.LockStatusError, err
+	}
+	return status, nil
 }
