@@ -131,6 +131,41 @@ func TestLockTableConcurrentConflictRace(t *testing.T) {
 	// while every overlapping rival was denied (blocked>0, no errors).
 }
 
+// F2 (R3-clone-purge-alias): a clone fid shares the underlying File; grants
+// via the clone belong to that shared domain, so closing the original fid
+// releases them — a later rival gets OK and nothing leaks.
+func TestLockTableClonePurgeSharedDomain(t *testing.T) {
+	root := &raceFile{qid: p9.QID{Type: p9.TypeRegular, Path: 0xC10A5}}
+	c1, c2, cleanup := servePair(t, root)
+	defer cleanup()
+
+	f1, err := c1.Attach("")
+	if err != nil {
+		t.Fatalf("Attach1: %v", err)
+	}
+	_, clone, err := f1.Walk(nil)
+	if err != nil {
+		t.Fatalf("Walk clone: %v", err)
+	}
+	defer clone.Close()
+	if st, err := clone.Lock(111, p9.WriteLock, 0, 0, 50, "clone-holder"); err != nil || st != p9.LockStatusOK {
+		t.Fatalf("clone lock = (%v,%v), want (OK,nil)", st, err)
+	}
+	// Close the original fid while the clone stays open; the shared-domain
+	// grant must be released.
+	if err := f1.Close(); err != nil {
+		t.Fatalf("Close original: %v", err)
+	}
+	f2, err := c2.Attach("")
+	if err != nil {
+		t.Fatalf("Attach2: %v", err)
+	}
+	defer f2.Close()
+	if st, err := f2.Lock(222, p9.WriteLock, 0, 0, 50, "rival"); err != nil || st != p9.LockStatusOK {
+		t.Fatalf("rival lock after original close = (%v,%v), want (OK,nil)", st, err)
+	}
+}
+
 // Cleanup on explicit clunk: close without Unlock, rival re-locks the range.
 func TestLockTableCleanupOnClunk(t *testing.T) {
 	root := &raceFile{qid: p9.QID{Type: p9.TypeRegular, Path: 0xC10C}}

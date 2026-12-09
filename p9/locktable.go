@@ -50,6 +50,10 @@ type lockEntry struct {
 	start    uint64
 	length   uint64 // 0 == infinite (to EOF)
 	creator  *fidRef
+	// shared is the unwrapped backend File the grant was made through
+	// (nil for table-only callers); purge matches it so one Close
+	// releases a whole clone-shared domain (F2).
+	shared File
 }
 
 // LockTable is a pure, backend-agnostic POSIX advisory lock table.
@@ -136,17 +140,18 @@ func (t *LockTable) Count() int {
 	return t.total
 }
 
-// tryLock grants or denies. Idempotent for same owner when already covered.
+// tryLock grants or denies. Idempotent for same owner when already covered
+// (returns added=false so callers roll back only what THIS call added, F1).
 // Rejected input (bad type, ENOLCK cap) leaves stored state unchanged.
-func (t *LockTable) tryLock(fileID uint64, client string, pid int, typ LockType, start, length uint64, creator *fidRef) (LockStatus, error) {
+func (t *LockTable) tryLock(fileID uint64, client string, pid int, typ LockType, start, length uint64, creator *fidRef) (LockStatus, bool, error) {
 	if typ != ReadLock && typ != WriteLock && typ != Unlock {
-		return LockStatusError, linux.EINVAL
+		return LockStatusError, false, linux.EINVAL
 	}
 	if typ == Unlock {
 		if err := t.unlock(fileID, client, pid, start, length); err != nil {
-			return LockStatusError, err
+			return LockStatusError, false, err
 		}
-		return LockStatusOK, nil
+		return LockStatusOK, false, nil
 	}
 
 	t.mu.Lock()
@@ -156,7 +161,7 @@ func (t *LockTable) tryLock(fileID uint64, client string, pid int, typ LockType,
 	// Conflict check against other owners.
 	for _, e := range list {
 		if conflicts(e, client, pid, typ, start, length) {
-			return LockStatusBlocked, nil
+			return LockStatusBlocked, false, nil
 		}
 	}
 	// Idempotent: already covered by own lock (Write covers Read).
@@ -166,12 +171,18 @@ func (t *LockTable) tryLock(fileID uint64, client string, pid int, typ LockType,
 		}
 		if e.lockType == WriteLock && (typ == ReadLock || typ == WriteLock) {
 			if rangeCovers(e.start, e.length, start, length) {
-				return LockStatusOK, nil
+				return LockStatusOK, false, nil
 			}
 		}
 		if e.lockType == typ && rangeCovers(e.start, e.length, start, length) {
-			return LockStatusOK, nil
+			return LockStatusOK, false, nil
 		}
+	}
+	// Attribute the grant to the shared underlying File so one Close
+	// releases everything granted through it (clone purge, F2).
+	var shared File
+	if creator != nil {
+		shared = underlyingFile(creator.file)
 	}
 	// Snapshot before mutating so ENOLCK leaves state unchanged.
 	newList := make([]lockEntry, 0, len(list)+1)
@@ -193,14 +204,15 @@ func (t *LockTable) tryLock(fileID uint64, client string, pid int, typ LockType,
 		start:    start,
 		length:   length,
 		creator:  creator,
+		shared:   shared,
 	})
 	newTotal := t.total - len(list) + len(newList)
 	if newTotal > t.maxEntries {
-		return LockStatusError, linux.ENOLCK
+		return LockStatusError, false, linux.ENOLCK
 	}
 	t.entries[fileID] = newList
 	t.total = newTotal
-	return LockStatusOK, nil
+	return LockStatusOK, true, nil
 }
 
 // unlock removes overlapping own entries, splitting remainders. Errors with
@@ -300,17 +312,21 @@ func (t *LockTable) getLock(fileID uint64, client string, pid int, typ LockType,
 	return Unlock, start, length, pid, client, nil
 }
 
-// purgeCreator removes all entries created by creator (clunk/drop).
+// purgeCreator removes entries created by creator plus everything granted
+// through the same shared underlying File (clunk/drop). Cloned fids may
+// share one underlying File via distinct wrappers; one Close releases the
+// whole shared domain so no stale entry survives toward ENOLCK (F2).
 func (t *LockTable) purgeCreator(creator *fidRef) {
 	if creator == nil {
 		return
 	}
+	shared := underlyingFile(creator.file)
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	for fileID, list := range t.entries {
 		kept := list[:0]
 		for _, e := range list {
-			if e.creator == creator {
+			if e.creator == creator || (shared != nil && e.shared != nil && e.shared == shared) {
 				t.total--
 				continue
 			}
@@ -340,7 +356,8 @@ func lockFileID(ref *fidRef) (uint64, error) {
 // guards; fid-bound purge is pinned at the server level via clunk/drop).
 // TryLockTest grants or denies without a fid creator.
 func (t *LockTable) TryLockTest(fileID uint64, client string, pid int, typ LockType, start, length uint64) (LockStatus, error) {
-	return t.tryLock(fileID, client, pid, typ, start, length, nil)
+	st, _, err := t.tryLock(fileID, client, pid, typ, start, length, nil)
+	return st, err
 }
 
 // GetLockTest answers GetLock without a fid creator.
@@ -354,6 +371,13 @@ func (t *LockTable) GetLockTest(fileID uint64, client string, pid int, typ LockT
 
 // TableTryLock consults the global table (nil creator).
 func TableTryLock(fileID uint64, client string, pid int, typ LockType, start, length uint64) (LockStatus, error) {
+	st, _, err := GlobalLockTable.tryLock(fileID, client, pid, typ, start, length, nil)
+	return st, err
+}
+
+// TableTryLockAdded consults the global table and reports whether THIS call
+// added an entry; callers roll back only when added is true (F1).
+func TableTryLockAdded(fileID uint64, client string, pid int, typ LockType, start, length uint64) (LockStatus, bool, error) {
 	return GlobalLockTable.tryLock(fileID, client, pid, typ, start, length, nil)
 }
 
@@ -366,6 +390,18 @@ func TableUnlock(fileID uint64, client string, pid int, start, length uint64) er
 // TableGetLock answers GetLock from the global table.
 func TableGetLock(fileID uint64, client string, pid int, typ LockType, start, length uint64) (LockType, uint64, uint64, int, string, error) {
 	return GlobalLockTable.getLock(fileID, client, pid, typ, start, length)
+}
+
+// underlyingFile unwraps lock-tracked wrappers to the shared backend File.
+// Never nests (wrapForLocks skips wrapped Files); the loop is defensive.
+func underlyingFile(f File) File {
+	for {
+		w, ok := f.(*lockTrackedFile)
+		if !ok || w == nil {
+			return f
+		}
+		f = w.File
+	}
 }
 
 // lockTrackedFile wraps a backend File so Close purges table grants created

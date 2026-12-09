@@ -1137,7 +1137,7 @@ func (t *tlock) handle(cs *connState) message {
 	ownerClient := t.Client
 	ownerPID := int(t.PID)
 	if t.Type == Unlock {
-		if _, err := GlobalLockTable.tryLock(fileID, ownerClient, ownerPID, Unlock, t.Start, t.Length, ref); err != nil {
+		if _, _, err := GlobalLockTable.tryLock(fileID, ownerClient, ownerPID, Unlock, t.Start, t.Length, ref); err != nil {
 			return newErr(err)
 		}
 		status, err := ref.file.Lock(ownerPID, Unlock, t.Flags, t.Start, t.Length, ownerClient)
@@ -1148,7 +1148,7 @@ func (t *tlock) handle(cs *connState) message {
 	}
 	// Table-first deny: conflicting grant returns Blocked without delegating.
 	// Rejected input (bad type, ENOLCK cap) returns Rerror with state unchanged.
-	tableStatus, err := GlobalLockTable.tryLock(fileID, ownerClient, ownerPID, t.Type, t.Start, t.Length, ref)
+	tableStatus, added, err := GlobalLockTable.tryLock(fileID, ownerClient, ownerPID, t.Type, t.Start, t.Length, ref)
 	if err != nil {
 		return newErr(err)
 	}
@@ -1157,12 +1157,18 @@ func (t *tlock) handle(cs *connState) message {
 	}
 	status, err := ref.file.Lock(ownerPID, t.Type, t.Flags, t.Start, t.Length, ownerClient)
 	if err != nil {
-		// Best-effort rollback of the table grant on backend failure.
-		_, _ = GlobalLockTable.tryLock(fileID, ownerClient, ownerPID, Unlock, t.Start, t.Length, ref)
+		// Best-effort rollback, but only of what THIS call added:
+		// idempotent cover adds nothing and must not disturb the
+		// pre-existing covering lock (F1).
+		if added {
+			_, _, _ = GlobalLockTable.tryLock(fileID, ownerClient, ownerPID, Unlock, t.Start, t.Length, ref)
+		}
 		return newErr(err)
 	}
 	if status == LockStatusBlocked {
-		_, _ = GlobalLockTable.tryLock(fileID, ownerClient, ownerPID, Unlock, t.Start, t.Length, ref)
+		if added {
+			_, _, _ = GlobalLockTable.tryLock(fileID, ownerClient, ownerPID, Unlock, t.Start, t.Length, ref)
+		}
 	}
 	return &rlock{Status: status}
 }

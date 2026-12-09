@@ -172,17 +172,22 @@ func (l *Local) lock(pid int, locktype p9.LockType, flags p9.LockFlags, start, l
 	if err != nil {
 		return p9.LockStatusError, err
 	}
+	added := false
 	if locktype == p9.Unlock {
 		// Permissive table half for handler+Local double-delegate.
 		_ = p9.TableUnlock(fileID, client, pid, start, length)
 	} else {
-		tableStatus, err := p9.TableTryLock(fileID, client, pid, locktype, start, length)
+		tableStatus, wasAdded, err := p9.TableTryLockAdded(fileID, client, pid, locktype, start, length)
 		if err != nil {
 			return p9.LockStatusError, err
 		}
 		if tableStatus == p9.LockStatusBlocked {
 			return p9.LockStatusBlocked, nil
 		}
+		// Kernel denial below rolls back only what THIS call added:
+		// an idempotent cover adds nothing and the pre-existing
+		// covering lock must survive (F1).
+		added = wasAdded
 	}
 	lk := &unix.Flock_t{
 		Type:   t,
@@ -194,12 +199,12 @@ func (l *Local) lock(pid int, locktype p9.LockType, flags p9.LockFlags, start, l
 		if errors.Is(err, unix.EAGAIN) || errors.Is(err, unix.EACCES) {
 			// Kernel denial rolls back the table grant (grant path only;
 			// Unlock already cleared the table half).
-			if locktype != p9.Unlock {
+			if locktype != p9.Unlock && added {
 				_ = p9.TableUnlock(fileID, client, pid, start, length)
 			}
 			return p9.LockStatusBlocked, nil
 		}
-		if locktype != p9.Unlock {
+		if locktype != p9.Unlock && added {
 			_ = p9.TableUnlock(fileID, client, pid, start, length)
 		}
 		return p9.LockStatusError, err
