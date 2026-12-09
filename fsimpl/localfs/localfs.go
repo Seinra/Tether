@@ -51,7 +51,13 @@ func Attacher(root string) p9.Attacher {
 // Attach implements p9.Attacher.Attach.
 func (a *attacher) Attach() (p9.File, error) {
 	umask(0)
-	return &Local{path: a.root}, nil
+	// Absolute share root scopes the exec-bit sidecar DB
+	// (<root>/.tether/execmodes.db) and travels with every Local.
+	shareRoot, shareErr := filepath.Abs(a.root)
+	if shareErr != nil {
+		return nil, shareErr
+	}
+	return &Local{path: a.root, shareRoot: shareRoot}, nil
 }
 
 // Local is a p9.File.
@@ -60,8 +66,11 @@ type Local struct {
 	templatefs.NoopFile
 
 	path string
-	file *os.File
-	mode p9.OpenFlags
+	// shareRoot is the absolute share root from Attach, propagated to
+	// every derived Local. It scopes the exec-bit sidecar store.
+	shareRoot string
+	file      *os.File
+	mode      p9.OpenFlags
 }
 
 var (
@@ -103,7 +112,7 @@ func (l *Local) info() (p9.QID, os.FileInfo, error) {
 // Walk implements p9.File.Walk.
 func (l *Local) Walk(names []string) ([]p9.QID, p9.File, error) {
 	var qids []p9.QID
-	last := &Local{path: l.path}
+	last := &Local{path: l.path, shareRoot: l.shareRoot}
 
 	// A walk with no names is a copy of self.
 	if len(names) == 0 {
@@ -111,7 +120,13 @@ func (l *Local) Walk(names []string) ([]p9.QID, p9.File, error) {
 	}
 
 	for _, name := range names {
-		c := &Local{path: path.Join(last.path, name)}
+		// The sidecar dir is denied from 9P walk (S2 invisibility):
+		// conceal it as nonexistent. Checked per component so deeper
+		// walks (a, .tether, x) fail too.
+		if isReservedStoreName(name) {
+			return nil, nil, linux.ENOENT
+		}
+		c := &Local{path: path.Join(last.path, name), shareRoot: l.shareRoot}
 		qid, _, err := c.info()
 		if err != nil {
 			return nil, nil, err
@@ -137,8 +152,12 @@ func (l *Local) GetAttr(req p9.AttrMask) (p9.QID, p9.AttrMask, p9.Attr, error) {
 	}
 
 	stat := internal.InfoToStat(fi)
+	// Exec-bit sidecar read path (S3): the stored bit wins, else the
+	// PATHEXT/shebang heuristic, else the #123 defaults. Unix is
+	// unaffected (real exec bits, heuristic abstains, default is base).
+	mode := overlayExecBits(p9.FileMode(stat.Mode), l.shareRoot, l.path, fi)
 	attr := &p9.Attr{
-		Mode:             p9.FileMode(stat.Mode),
+		Mode:             mode,
 		UID:              p9.UID(stat.Uid),
 		GID:              p9.GID(stat.Gid),
 		NLink:            p9.NLink(stat.Nlink),
@@ -216,6 +235,11 @@ func (l *Local) WriteAt(p []byte, offset int64) (int, error) {
 // Data-open share set (T1): READ|WRITE|DELETE via openLocalFile — see
 // rename_windows.go (Windows) / rename_unix.go (passthrough).
 func (l *Local) Create(name string, mode p9.OpenFlags, permissions p9.FileMode, _ p9.UID, _ p9.GID) (p9.File, p9.QID, uint32, error) {
+	// The sidecar dir name is reserved: creating it would collide with
+	// (and break) the exec-bit store for this share.
+	if isReservedStoreName(name) {
+		return nil, p9.QID{}, 0, linux.EPERM
+	}
 	newName := path.Join(l.path, name)
 	// Windows gain FILE_SHARE_DELETE here (Go's os.OpenFile only shares
 	// READ|WRITE); Linux stays os.OpenFile byte-identical.
@@ -224,7 +248,7 @@ func (l *Local) Create(name string, mode p9.OpenFlags, permissions p9.FileMode, 
 		return nil, p9.QID{}, 0, err
 	}
 
-	l2 := &Local{path: newName, file: f, mode: mode}
+	l2 := &Local{path: newName, shareRoot: l.shareRoot, file: f, mode: mode}
 	qid, _, err := l2.info()
 	if err != nil {
 		l2.Close()
@@ -237,6 +261,10 @@ func (l *Local) Create(name string, mode p9.OpenFlags, permissions p9.FileMode, 
 //
 // Not properly implemented.
 func (l *Local) Mkdir(name string, permissions p9.FileMode, _ p9.UID, _ p9.GID) (p9.QID, error) {
+	// Reserved like Create above: the store dir must never be shadowed.
+	if isReservedStoreName(name) {
+		return p9.QID{}, linux.EPERM
+	}
 	if err := os.Mkdir(path.Join(l.path, name), os.FileMode(permissions)); err != nil {
 		return p9.QID{}, err
 	}
@@ -357,13 +385,25 @@ func (l *Local) SetAttr(valid p9.SetAttrMask, attr p9.SetAttr) error {
 		if err := os.Chmod(l.path, attr.Permissions.Permissions().OSMode()); err != nil {
 			return err
 		}
+		// Exec-bit sidecar write path (S3): persist the requested exec
+		// state keyed by file identity. A chmod the store cannot keep
+		// must report failure, not evaporate silently.
+		if err := persistExecBits(l.shareRoot, l.path, attr.Permissions.Permissions()); err != nil {
+			return err
+		}
 	}
 	return nil
 }
 
 // Remove implements p9.File.Remove.
 func (l *Local) Remove() error {
-	return os.Remove(l.path)
+	if err := os.Remove(l.path); err != nil {
+		return err
+	}
+	// Lazy GC: drop the sidecar entry for the unlinked file (best-effort;
+	// the unlink already won, so GC failure must not fail the op).
+	dropExecBits(l.shareRoot, l.path)
+	return nil
 }
 
 // UnlinkAt implements p9.File.UnlinkAt
@@ -372,5 +412,10 @@ func (l *Local) UnlinkAt(name string, flags uint32) error {
 	fullPath := filepath.Join(l.path, name)
 
 	// Remove the file or directory
-	return os.Remove(fullPath)
+	if err := os.Remove(fullPath); err != nil {
+		return err
+	}
+	// Lazy GC, same policy as Remove above.
+	dropExecBits(l.shareRoot, fullPath)
+	return nil
 }

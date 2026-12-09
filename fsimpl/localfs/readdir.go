@@ -18,6 +18,9 @@ func (l *Local) Readdir(offset uint64, count uint32) (p9.Dirents, error) {
 	}
 	var dirents p9.Dirents
 	for i := int(offset); i < len(fi) && uint64(len(dirents)) < uint64(count); i++ {
+		if isReservedStoreName(fi[i].Name()) {
+			continue
+		}
 		entry := Local{path: path.Join(l.path, fi[i].Name())}
 		qid, _, err := entry.info()
 		if err != nil {

@@ -42,6 +42,9 @@ func TestLocalFS(t *testing.T) {
 
 func TestSetAttr(t *testing.T) {
 	tempDir := t.TempDir()
+	// Close pooled sidecar DBs before TempDir RemoveAll (LIFO): an open
+	// execmodes.db handle blocks removal on Windows.
+	t.Cleanup(func() { _ = CloseModeStores() })
 	name := "file"
 	path := filepath.Join(tempDir, name)
 	if err := os.WriteFile(path, []byte("hello world"), 0666); err != nil {
