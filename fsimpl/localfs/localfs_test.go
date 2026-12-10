@@ -40,6 +40,43 @@ func TestLocalFS(t *testing.T) {
 	test.TestReadWriteFS(t, Attacher(tempDir))
 }
 
+// QID identity must survive rename: 9P clients cache by QID, and a rename
+// must not invalidate the file's identity (NTFS file IDs are stable across
+// renames; Unix dev/ino likewise). Regression pin for the QID question.
+func TestQidStableAcrossRename(t *testing.T) {
+	tempDir := t.TempDir()
+	name := "qidstable"
+	if err := os.WriteFile(filepath.Join(tempDir, name), []byte("x"), 0666); err != nil {
+		t.Fatal(err)
+	}
+	root, err := Attacher(tempDir).Attach()
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, file, err := root.Walk([]string{name})
+	if err != nil {
+		t.Fatal(err)
+	}
+	q1, _, _, err := file.GetAttr(p9.AttrMaskAll)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := root.RenameAt(name, root, name+"2"); err != nil {
+		t.Fatal(err)
+	}
+	_, file2, err := root.Walk([]string{name + "2"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	q2, _, _, err := file2.GetAttr(p9.AttrMaskAll)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if q1 != q2 {
+		t.Errorf("QID changed across rename: before %v, after %v", q1, q2)
+	}
+}
+
 func TestSetAttr(t *testing.T) {
 	tempDir := t.TempDir()
 	// Close pooled sidecar DBs before TempDir RemoveAll (LIFO): an open
