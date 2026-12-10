@@ -190,6 +190,12 @@ func runRenameWorkload(t *testing.T, l net.Listener, dir string, dialFn func() (
 				f, _, _, err := mk.Create(tmpName, p9.ReadWrite, 0o644, p9.NoUID, p9.NoGID)
 				if err != nil {
 					recordStressError(&mu, &opErrs, 10, "worker %d iter %d: create %s: %v", w, k, tmpName, err)
+					// f never existed here, so mk is still alive: release it.
+					// (After a successful Create, f.Close releases the shared
+					// domain and mk is already dead — closing it errors.)
+					if cerr := mk.Close(); cerr != nil {
+						t.Logf("worker %d iter %d: close mk after failed create: %v", w, k, cerr)
+					}
 					continue
 				}
 				if _, err := f.WriteAt(payload, 0); err != nil {
@@ -238,6 +244,14 @@ func runRenameWorkload(t *testing.T, l net.Listener, dir string, dialFn func() (
 		}(w)
 	}
 	wg.Wait()
+
+	// R3-001: surface an early server failure instead of letting workers
+	// report it indirectly (or not at all).
+	select {
+	case serr := <-serveErr:
+		t.Errorf("server failed during workload: %v", serr)
+	default:
+	}
 
 	// Exact file-set accounting: every verified name must exist, and nothing
 	// else may exist. Leftover .tmp files from failed iterations also show
@@ -291,6 +305,9 @@ func runRenameWorkload(t *testing.T, l net.Listener, dir string, dialFn func() (
 		iters.Load(), nVerified, len(actual), len(extras), len(missing),
 		renameENOENT.Load(), readbackMismatch.Load(), nOpErrs)
 
+	if iters.Load() == 0 || nVerified == 0 {
+		t.Errorf("vacuous run: zero verified iterations (iters=%d verified=%d) — the counting lock is unproven", iters.Load(), nVerified)
+	}
 	if nOpErrs > 0 {
 		t.Errorf("workload errors: %d (first %d shown)", nOpErrs, len(sampleErrs))
 		for _, e := range sampleErrs {
