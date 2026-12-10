@@ -1,0 +1,39 @@
+# Versioning — Tether (strict SemVer, 0.x track)
+
+`MAJOR.MINOR.PATCH`. While `MAJOR` is `0`, anything MAY change, and this
+project still versions strictly — by owner-declared scope lines:
+
+- **MINOR**: opens a new scope line (e.g. `0.6` = Hyper-V stabilization).
+  New backwards-compatible functionality that falls *outside* every open
+  line's declared scope opens a new MINOR.
+- **PATCH**: everything landing inside the open line's declared scope:
+  fixes, hardening, tests, docs, internal refactors — and functionality
+  the line already declared, even if it lands after an earlier patch tag
+  of the same line (the line scope is declared by the owner, never
+  inferred per flag).
+- **MAJOR**: stays `0` until the 1.0 gate (loop Definition of Done fully
+  green + private audit closed). The 1.0 decision and its date are
+  recorded here when taken.
+
+Pre-releases (`-rc.N`, `-conduit.N`) may be cut for validation; a
+validation-only tag never becomes the stable pointer without a
+green counting re-smoke.
+
+## Release process
+
+1. `main` must equal the reviewed SHA (no extra commits between verdict
+   and push — the 1:1 rule).
+2. Tag `vX.Y.Z` on that SHA, push the tag.
+3. GitHub release with `p9ufs.exe` (windows/amd64, `-trimpath`,
+   built from the tag HEAD, product tree verified clean) plus
+   `SHA256SUMS.txt`; read the hashes back before announcing.
+4. Announce URL+sha to Conduit for pinning (Conduit pins URL+sha,
+   never semver ranges — but the number still has to tell the truth).
+
+## Standing record (2026-12-10)
+
+The `0.6` line scope = Hyper-V stabilization **including** vsock transport
+(owner-declared; requested by Conduit as part of the same stabilization
+effort). Pending release = **v0.6.1**. (An earlier draft of this file
+claimed v0.7.0 by counting the new flag in isolation — corrected:
+line scope is owner-declared.)
