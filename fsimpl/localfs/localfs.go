@@ -397,12 +397,18 @@ func (l *Local) SetAttr(valid p9.SetAttrMask, attr p9.SetAttr) error {
 
 // Remove implements p9.File.Remove.
 func (l *Local) Remove() error {
+	// GC ordering (F1): capture the sidecar identity BEFORE the host
+	// unlink. A capture failure is fail-closed — surface it, keep the
+	// file and its entry, never unlink into a silent leak.
+	key, keyErr := preUnlinkExecKey(l.shareRoot, l.path)
+	if keyErr != nil {
+		return keyErr
+	}
 	if err := os.Remove(l.path); err != nil {
 		return err
 	}
-	// Lazy GC: drop the sidecar entry for the unlinked file (best-effort;
-	// the unlink already won, so GC failure must not fail the op).
-	dropExecBits(l.shareRoot, l.path)
+	// The unlink won: delete by the captured key, best-effort.
+	deleteExecBitsByKey(l.shareRoot, key)
 	return nil
 }
 
@@ -411,11 +417,16 @@ func (l *Local) UnlinkAt(name string, flags uint32) error {
 	// Construct the full path
 	fullPath := filepath.Join(l.path, name)
 
+	// GC ordering (F1), same as Remove: capture BEFORE the host unlink,
+	// fail closed on capture error, delete by key after the unlink wins.
+	key, keyErr := preUnlinkExecKey(l.shareRoot, fullPath)
+	if keyErr != nil {
+		return keyErr
+	}
 	// Remove the file or directory
 	if err := os.Remove(fullPath); err != nil {
 		return err
 	}
-	// Lazy GC, same policy as Remove above.
-	dropExecBits(l.shareRoot, fullPath)
+	deleteExecBitsByKey(l.shareRoot, key)
 	return nil
 }

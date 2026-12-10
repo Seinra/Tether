@@ -12,6 +12,7 @@ package localfs
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"github.com/Seinra/Tether/p9"
@@ -395,6 +396,105 @@ func TestFailedRenameLeavesExecBitsUnchanged(t *testing.T) {
 	if string(content) != "keep me\n" {
 		t.Errorf("content after failed rename = %q, want unchanged", string(content))
 	}
+}
+
+// TestUnlinkDropsSidecarEntry pins R3-005/F1: unlink GC through the 9P
+// surface. Create + chmod +x + unlink must delete the sidecar entry
+// (asserted by pre-captured identity key), and recreating the same path
+// must observe fresh heuristic-or-default instead of stale exec.
+// Both unlink paths (Remove and UnlinkAt) share the pre-unlink capture
+// ordering, so both are pinned here.
+func TestUnlinkDropsSidecarEntry(t *testing.T) {
+	shareDir := t.TempDir()
+	t.Cleanup(func() { _ = CloseModeStores() })
+	absShare, absErr := filepath.Abs(shareDir)
+	if absErr != nil {
+		t.Fatal(absErr)
+	}
+	checkFreshDefault := func(testingT *testing.T, file p9.File, name string) {
+		testingT.Helper()
+		gotExec := getExecutable(testingT, file)
+		if runtime.GOOS == "windows" {
+			// No PATHEXT match, no shebang: heuristic abstains, and
+			// the #123 default reports exec. A stale -x leak would
+			// flip this to non-exec.
+			if !gotExec {
+				testingT.Errorf("fresh %s on windows = non-exec, want default exec (stale bit?)", name)
+			}
+			return
+		}
+		if gotExec {
+			testingT.Errorf("fresh %s = exec, want non-exec (stale +x inherited)", name)
+		}
+	}
+
+	// --- Remove() path ---
+	createShareFile(t, shareDir, "tool", "plain content, no shebang\n")
+	root, file := walkToFile(t, shareDir, "tool")
+	setPermissions(t, file, 0755)
+	if !getExecutable(t, file) {
+		t.Fatal("GetAttr after SetAttr(0755) = non-exec, want exec")
+	}
+	fullPath := filepath.Join(shareDir, "tool")
+	key, keyErr := fileIdentityKey(fullPath, false)
+	if keyErr != nil {
+		t.Fatal(keyErr)
+	}
+	file.Close()
+	if err := file.(*Local).Remove(); err != nil {
+		t.Fatalf("Remove() = %v, want nil", err)
+	}
+	store, storeErr := openStoreIfExists(absShare)
+	if storeErr != nil {
+		t.Fatal(storeErr)
+	}
+	if store != nil {
+		if _, found := store.get(key); found {
+			t.Error("sidecar entry survives Remove(), want GC by pre-captured key")
+		}
+	}
+	createShareFile(t, shareDir, "tool", "plain content, no shebang\n")
+	_, fresh, walkErr := root.Walk([]string{"tool"})
+	if walkErr != nil {
+		t.Fatal(walkErr)
+	}
+	checkFreshDefault(t, fresh, "tool")
+	fresh.Close()
+	root.Close()
+
+	// --- UnlinkAt() path ---
+	createShareFile(t, shareDir, "tool2", "plain content, no shebang\n")
+	root2, file2 := walkToFile(t, shareDir, "tool2")
+	setPermissions(t, file2, 0755)
+	if !getExecutable(t, file2) {
+		t.Fatal("GetAttr after SetAttr(0755) on tool2 = non-exec, want exec")
+	}
+	fullPath2 := filepath.Join(shareDir, "tool2")
+	key2, keyErr := fileIdentityKey(fullPath2, false)
+	if keyErr != nil {
+		t.Fatal(keyErr)
+	}
+	file2.Close()
+	if err := root2.UnlinkAt("tool2", 0); err != nil {
+		t.Fatalf("UnlinkAt(tool2) = %v, want nil", err)
+	}
+	store2, storeErr := openStoreIfExists(absShare)
+	if storeErr != nil {
+		t.Fatal(storeErr)
+	}
+	if store2 != nil {
+		if _, found := store2.get(key2); found {
+			t.Error("sidecar entry survives UnlinkAt(), want GC by pre-captured key")
+		}
+	}
+	createShareFile(t, shareDir, "tool2", "plain content, no shebang\n")
+	_, fresh2, walkErr := root2.Walk([]string{"tool2"})
+	if walkErr != nil {
+		t.Fatal(walkErr)
+	}
+	checkFreshDefault(t, fresh2, "tool2")
+	fresh2.Close()
+	root2.Close()
 }
 
 // TestReadPathCreatesNoStoreDir guards lazy lifecycle: pure reads never

@@ -19,10 +19,14 @@ package localfs
 // synchronously per Update, so a closed DB reopens with all bits intact.
 //
 // GC: entries are dropped when their file is unlinked through the 9P
-// surface (Remove/UnlinkAt, best-effort — the unlink already won, so GC
-// failure must not fail the op). Entries orphaned by out-of-band deletes
-// accumulate; the sweep policy is a future open-by-ID validation pass, not
-// implemented here.
+// surface (Remove/UnlinkAt). The caller captures the identity key BEFORE
+// the host unlink runs (resolve -> unlink -> delete-by-key); capturing
+// after the unlink could never resolve the key. A capture failure
+// pre-unlink is fail-closed (the op returns the error, the file and its
+// entry are kept, never silently leaked); the delete by the captured key
+// stays best-effort (the unlink already won). Entries orphaned by
+// out-of-band deletes accumulate; the sweep policy is a future open-by-ID
+// validation pass, not implemented here.
 //
 // Plan-B note (per spec, paragraph only, not code): if Gneiss ever has to
 // go, the seam admits a JSON-file backend with the same key/value layout,
@@ -251,15 +255,35 @@ func persistExecBits(shareRoot string, filePath string, permissions p9.FileMode)
 	return store.put(key, uint32(permissions)&07777)
 }
 
-// dropExecBits removes the entry for filePath (unlink GC, lazy). It is
-// best-effort by design: the unlink already succeeded, so GC failure must
-// not fail the op — orphans are covered by the documented sweep policy.
-func dropExecBits(shareRoot string, filePath string) {
+// preUnlinkExecKey captures the sidecar identity key for filePath BEFORE
+// the host unlink runs. It returns (nil, nil) when no GC applies (empty
+// share root, or a non-regular file the store never tracks) so the caller
+// can unlink without further work. A non-nil error means the identity
+// could not be captured: the caller must NOT unlink and must surface the
+// error (fail closed — keep the entry, never silently leak).
+func preUnlinkExecKey(shareRoot string, filePath string) ([]byte, error) {
 	if shareRoot == "" {
-		return
+		return nil, nil
 	}
-	key, keyErr := fileIdentityKey(filePath, false)
+	stat, statErr := os.Lstat(filePath)
+	if statErr != nil {
+		return nil, statErr
+	}
+	if !stat.Mode().IsRegular() {
+		return nil, nil
+	}
+	key, keyErr := fileIdentityKey(filePath, stat.IsDir())
 	if keyErr != nil {
+		return nil, keyErr
+	}
+	return key, nil
+}
+
+// deleteExecBitsByKey drops one entry by its already-captured identity
+// key. Best-effort: the unlink already won, so failures are swallowed —
+// orphans stay covered by the documented sweep policy.
+func deleteExecBitsByKey(shareRoot string, key []byte) {
+	if shareRoot == "" || len(key) == 0 {
 		return
 	}
 	store, storeErr := openStoreIfExists(shareRoot)
