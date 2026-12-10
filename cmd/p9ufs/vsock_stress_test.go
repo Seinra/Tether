@@ -45,9 +45,9 @@ type stressConfig struct {
 }
 
 func stressEnvInt(name string, def int) int {
-	if v := os.Getenv(name); v != "" {
-		if n, err := strconv.Atoi(v); err == nil && n > 0 {
-			return n
+	if val := os.Getenv(name); val != "" {
+		if parsed, err := strconv.Atoi(val); err == nil && parsed > 0 {
+			return parsed
 		}
 	}
 	return def
@@ -63,9 +63,9 @@ func loadVsockStressConfig(t *testing.T) stressConfig {
 		payloadSize:  stressEnvInt("VSOCK_STRESS_PAYLOAD", 67),
 		sharedClient: os.Getenv("VSOCK_STRESS_SHARED") == "1",
 	}
-	if v := os.Getenv("VSOCK_STRESS_MSIZE"); v != "" {
-		if n, err := strconv.Atoi(v); err == nil && n > 0 {
-			cfg.msize = uint32(n)
+	if val := os.Getenv("VSOCK_STRESS_MSIZE"); val != "" {
+		if parsed, err := strconv.Atoi(val); err == nil && parsed > 0 {
+			cfg.msize = uint32(parsed)
 		}
 	}
 	return cfg
@@ -75,12 +75,12 @@ func loadVsockStressConfig(t *testing.T) stressConfig {
 // readback has an independent oracle.
 func stressPayload(worker, iter, size int) []byte {
 	head := fmt.Sprintf("w%02d/i%08d:", worker, iter)
-	p := make([]byte, size)
-	copy(p, head)
+	payload := make([]byte, size)
+	copy(payload, head)
 	for i := len(head); i < size; i++ {
-		p[i] = byte('a' + (worker+iter+i)%26)
+		payload[i] = byte('a' + (worker+iter+i)%26)
 	}
-	return p
+	return payload
 }
 
 func recordStressError(mu *sync.Mutex, errs *[]string, capN int, format string, args ...any) {

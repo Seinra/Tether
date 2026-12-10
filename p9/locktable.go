@@ -165,22 +165,22 @@ func (t *LockTable) tryLock(fileID uint64, client string, pid int, typ LockType,
 
 	list := t.entries[fileID]
 	// Conflict check against other owners.
-	for _, e := range list {
-		if conflicts(e, client, pid, typ, start, length) {
+	for _, entry := range list {
+		if conflicts(entry, client, pid, typ, start, length) {
 			return LockStatusBlocked, false, nil
 		}
 	}
 	// Idempotent: already covered by own lock (Write covers Read).
-	for _, e := range list {
-		if !sameOwner(e.client, e.pid, client, pid) {
+	for _, entry := range list {
+		if !sameOwner(entry.client, entry.pid, client, pid) {
 			continue
 		}
-		if e.lockType == WriteLock && (typ == ReadLock || typ == WriteLock) {
-			if rangeCovers(e.start, e.length, start, length) {
+		if entry.lockType == WriteLock && (typ == ReadLock || typ == WriteLock) {
+			if rangeCovers(entry.start, entry.length, start, length) {
 				return LockStatusOK, false, nil
 			}
 		}
-		if e.lockType == typ && rangeCovers(e.start, e.length, start, length) {
+		if entry.lockType == typ && rangeCovers(entry.start, entry.length, start, length) {
 			return LockStatusOK, false, nil
 		}
 	}
@@ -194,11 +194,11 @@ func (t *LockTable) tryLock(fileID uint64, client string, pid int, typ LockType,
 	newList := make([]lockEntry, 0, len(list)+1)
 	if typ == WriteLock {
 		// Upgrade/replace: drop overlapping own entries, keep others.
-		for _, e := range list {
-			if sameOwner(e.client, e.pid, client, pid) && rangesOverlap(e.start, e.length, start, length) {
+		for _, entry := range list {
+			if sameOwner(entry.client, entry.pid, client, pid) && rangesOverlap(entry.start, entry.length, start, length) {
 				continue
 			}
-			newList = append(newList, e)
+			newList = append(newList, entry)
 		}
 	} else {
 		newList = append(newList, list...)
@@ -235,22 +235,22 @@ func (t *LockTable) unlock(fileID uint64, client string, pid int, start, length 
 	uEnd := lockEnd(start, length)
 	var kept []lockEntry
 	removed := 0
-	for _, e := range list {
-		if !sameOwner(e.client, e.pid, client, pid) || !rangesOverlap(e.start, e.length, start, length) {
-			kept = append(kept, e)
+	for _, entry := range list {
+		if !sameOwner(entry.client, entry.pid, client, pid) || !rangesOverlap(entry.start, entry.length, start, length) {
+			kept = append(kept, entry)
 			continue
 		}
 		removed++
-		eEnd := lockEnd(e.start, e.length)
-		// Left remainder [e.start, start).
-		if e.start < start {
+		eEnd := lockEnd(entry.start, entry.length)
+		// Left remainder [entry.start, start).
+		if entry.start < start {
 			kept = append(kept, lockEntry{
-				client:   e.client,
-				pid:      e.pid,
-				lockType: e.lockType,
-				start:    e.start,
-				length:   start - e.start,
-				creator:  e.creator,
+				client:   entry.client,
+				pid:      entry.pid,
+				lockType: entry.lockType,
+				start:    entry.start,
+				length:   start - entry.start,
+				creator:  entry.creator,
 			})
 		} else {
 			// No left part.
@@ -258,7 +258,7 @@ func (t *LockTable) unlock(fileID uint64, client string, pid int, start, length 
 		// Right remainder [uEnd, eEnd).
 		if uEnd < eEnd {
 			var rLen uint64
-			if e.length == 0 || uEnd == ^uint64(0) {
+			if entry.length == 0 || uEnd == ^uint64(0) {
 				// Original infinite and unlock finite -> remainder
 				// infinite from uEnd; unlock infinite -> no remainder.
 				if length == 0 {
@@ -271,12 +271,12 @@ func (t *LockTable) unlock(fileID uint64, client string, pid int, start, length 
 			}
 			if length != 0 {
 				kept = append(kept, lockEntry{
-					client:   e.client,
-					pid:      e.pid,
-					lockType: e.lockType,
+					client:   entry.client,
+					pid:      entry.pid,
+					lockType: entry.lockType,
 					start:    uEnd,
 					length:   rLen,
-					creator:  e.creator,
+					creator:  entry.creator,
 				})
 			}
 		}
@@ -312,9 +312,9 @@ func (t *LockTable) getLock(fileID uint64, client string, pid int, typ LockType,
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	for _, e := range t.entries[fileID] {
-		if conflicts(e, client, pid, typ, start, length) {
-			return e.lockType, e.start, e.length, e.pid, e.client, nil
+	for _, entry := range t.entries[fileID] {
+		if conflicts(entry, client, pid, typ, start, length) {
+			return entry.lockType, entry.start, entry.length, entry.pid, entry.client, nil
 		}
 	}
 	return Unlock, start, length, pid, client, nil
@@ -334,13 +334,13 @@ func (t *LockTable) purgeCreator(creator *fidRef) {
 	removed := 0
 	for fileID, list := range t.entries {
 		kept := list[:0]
-		for _, e := range list {
-			if e.creator == creator || (shared != nil && e.shared != nil && e.shared == shared) {
+		for _, entry := range list {
+			if entry.creator == creator || (shared != nil && entry.shared != nil && entry.shared == shared) {
 				t.total--
 				removed++
 				continue
 			}
-			kept = append(kept, e)
+			kept = append(kept, entry)
 		}
 		for i := len(kept); i < len(list); i++ {
 			list[i] = lockEntry{}

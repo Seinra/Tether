@@ -100,6 +100,6 @@ func main() {
 	// Gneiss is crash-safe by design (no recovery needed), and there is no
 	// signal handler in this binary — a killed process simply skips this.
 	defer func() { _ = localfs.CloseModeStores() }()
-	s := p9.NewServer(localfs.Attacher(*root), opts...)
-	s.Serve(serverSocket)
+	srv := p9.NewServer(localfs.Attacher(*root), opts...)
+	srv.Serve(serverSocket)
 }

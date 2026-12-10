@@ -126,13 +126,13 @@ func (l *Local) Walk(names []string) ([]p9.QID, p9.File, error) {
 		if isReservedStoreName(name) {
 			return nil, nil, linux.ENOENT
 		}
-		c := &Local{path: path.Join(last.path, name), shareRoot: l.shareRoot}
-		qid, _, err := c.info()
+		child := &Local{path: path.Join(last.path, name), shareRoot: l.shareRoot}
+		qid, _, err := child.info()
 		if err != nil {
 			return nil, nil, err
 		}
 		qids = append(qids, qid)
-		last = c
+		last = child
 	}
 	return qids, last, nil
 }
