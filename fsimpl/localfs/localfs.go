@@ -289,7 +289,11 @@ func (l *Local) Symlink(oldname string, newname string, _ p9.UID, _ p9.GID) (p9.
 //
 // Not properly implemented.
 func (l *Local) Link(target p9.File, newname string) error {
-	return os.Link(target.(*Local).path, path.Join(l.path, newname))
+	tl, ok := p9.UnwrapFile(target).(*Local)
+	if !ok || tl == nil {
+		return linux.EINVAL
+	}
+	return os.Link(tl.path, path.Join(l.path, newname))
 }
 
 // RenameAt implements p9.File.RenameAt.
@@ -299,8 +303,12 @@ func (l *Local) Link(target p9.File, newname string) error {
 // out-of-volume moves (T2; see rename_windows.go). Linux stays os.Rename
 // byte-identical (see rename_unix.go).
 func (l *Local) RenameAt(oldName string, newDir p9.File, newName string) error {
+	nl, ok := p9.UnwrapFile(newDir).(*Local)
+	if !ok || nl == nil {
+		return linux.EINVAL
+	}
 	oldPath := path.Join(l.path, oldName)
-	newPath := path.Join(newDir.(*Local).path, newName)
+	newPath := path.Join(nl.path, newName)
 
 	return renameFile(oldPath, newPath)
 }
@@ -313,8 +321,13 @@ func (l *Local) Readlink() (string, error) {
 }
 
 // Renamed implements p9.File.Renamed.
+//
+// A notification with no error channel: a foreign parent is ignored
+// (path kept) instead of crashing the server.
 func (l *Local) Renamed(parent p9.File, newName string) {
-	l.path = path.Join(parent.(*Local).path, newName)
+	if pl, ok := p9.UnwrapFile(parent).(*Local); ok && pl != nil {
+		l.path = path.Join(pl.path, newName)
+	}
 }
 
 // SetAttr implements p9.File.SetAttr.

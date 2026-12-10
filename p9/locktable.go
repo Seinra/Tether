@@ -453,6 +453,15 @@ func underlyingFile(f File) File {
 	}
 }
 
+// UnwrapFile returns the backend File beneath a lockTrackedFile wrapper,
+// or f itself when it is not wrapped. Backends must unwrap before any
+// concrete type assertion: every walked fid is wrapped server-side, so a
+// direct newDir.(*Local) assert panics on ordinary traffic (observed as
+// Rlerror EFAULT on any 9P rename).
+func UnwrapFile(f File) File {
+	return underlyingFile(f)
+}
+
 // lockTrackedFile wraps a backend File so Close purges table grants created
 // via its fid (covers both explicit clunk and connection-drop paths, which
 // both flow through fidRef.DecRef -> File.Close).
