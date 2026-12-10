@@ -24,6 +24,7 @@
 package main
 
 import (
+	"errors"
 	"flag"
 	"fmt"
 	"net"
@@ -35,15 +36,17 @@ import (
 )
 
 var (
-	verbose = flag.Bool("v", false, "verbose logging")
-	root    = flag.String("root", "/", "root dir of file system to expose")
-	unix    = flag.Bool("unix", false, "use unix domain socket instead of TCP")
+	verbose   = flag.Bool("v", false, "verbose logging")
+	root      = flag.String("root", "/", "root dir of file system to expose")
+	useUnix   = flag.Bool("unix", false, "use unix domain socket instead of TCP")
+	vsockPort = flag.Uint("vsock", 0, "use Hyper-V/VSOCK socket instead of TCP (value is the AF_VSOCK port; ServiceID follows the VsockServiceID convention, VMID is the wildcard)")
 )
 
-// Prints custom help to document addr:port argument
+// Prints custom help to document bind address/port and vsock usage.
 func Usage() {
 	fmt.Print("p9ufs - local 9P2000.L server in userspace\n\n")
-	fmt.Printf("usage: %s [options] <bind-addr:port>\n\noptions:\n", os.Args[0])
+	fmt.Printf("usage: %s [options] <bind-addr:port>\n", os.Args[0])
+	fmt.Printf("   or: %s -vsock <port>\n\noptions:\n", os.Args[0])
 	// print options to stdout
 	flag.CommandLine.SetOutput(os.Stdout)
 	flag.PrintDefaults()
@@ -65,21 +68,24 @@ func main() {
 		}
 		os.Exit(1)
 	}
-	// - print usage if no params given
-	if len(flag.Args()) != 1 {
-		Usage()
-		os.Exit(0)
-	}
-
-	var network string
-	if *unix {
-		network = "unix"
-	} else {
-		network = "tcp"
+	// - print usage if params are missing or inconsistent.
+	cfg, err := resolveListen(*useUnix, *vsockPort, flag.Args())
+	if err != nil {
+		if errors.Is(err, errUsage) {
+			Usage()
+			os.Exit(0)
+		}
+		fmt.Fprintf(os.Stderr, "err: %v\n", err)
+		os.Exit(1)
 	}
 
 	// Bind and listen on the socket.
-	serverSocket, err := net.Listen(network, flag.Args()[0])
+	var serverSocket net.Listener
+	if cfg.network == "vsock" {
+		serverSocket, err = vsockListen(cfg.vsockPort)
+	} else {
+		serverSocket, err = listenTCPUnix(cfg.network, cfg.address)
+	}
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "err binding: %v\n", err)
 		os.Exit(2)

@@ -3,6 +3,7 @@ module github.com/Seinra/Tether
 go 1.27.3
 
 require (
+	github.com/Microsoft/go-winio v0.6.2
 	github.com/Seinra/gneiss/v2 v2.2.0
 	github.com/hugelgupf/socketpair v0.0.0-20230822150718-707395b1939a
 	github.com/hugelgupf/vmtest v0.0.0-20240307030256-5d9f3d34a58d
