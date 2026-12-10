@@ -1,0 +1,32 @@
+# Go via Conduit — Leg A host-only, pinned backend:exec:
+# ambient scope is podman (first run containerized
+# go build and 9p RLock failed go.mod) — host wins.
+# Pins by reference: toolchain go.mod:3 + go.sum —
+# never pasted here; copies rot, references verify.
+# No-gos: never vmtest/fuzz/coverage-upload here —
+# they need Linux/VM or network tokens and would
+# wedge the local lane.
+# Container leg omitted: 9p bind RLock breaks go in
+# containers here and no toolchain image is pinned
+# in-repo; Windows/NTFS host lane proves the target.
+commands:
+  # probe toolchain via version, not env
+  # (env lies without GOPATH/GOROOT set).
+  - command: "go version"
+    backend: exec
+  # gate: no compile, no signal — mirrors
+  # .github/workflows/p9.yml build leg
+  # (dropped -v to keep logs tight).
+  - command: "go build ./..."
+    backend: exec
+  # static gate mirrors .circleci/config.yml tidy
+  # leg (go vet ./...); discarded per-file gofmt
+  # here — vet gates first, format stays in tidy.
+  - command: "go vet ./..."
+    backend: exec
+  # suite mirrors p9.yml test leg scoped to
+  # local-runnable units with -count=1 anti-cache;
+  # discarded -coverpkg/-race here — race lives in
+  # VALIDATION_GATES post-phase per-path.
+  - command: "go test -count=1 ./p9/... ./internal/... ./fsimpl/..."
+    backend: exec
