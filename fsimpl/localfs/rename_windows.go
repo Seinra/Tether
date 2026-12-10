@@ -135,7 +135,14 @@ func renameByHandle(oldPath, newPath string) error {
 	fileNameLen := len(name) * 2
 	var dummy fileRenameInfo
 	bufSize := int(unsafe.Offsetof(dummy.FileName)) + fileNameLen
-	buf := make([]byte, bufSize)
+	// Zero-tail slack (vsock-listen L8): under concurrent same-dir load the
+	// target has been observed gaining heap-suffixed garbage, consistent
+	// with an over-read past FileNameLength treated as NUL-terminated
+	// (truncated names stay exact; illegal bytes fail safe to the os.Rename
+	// fallback below). The extra tail only adds trailing NULs, and the
+	// length argument is unchanged, so consumers that honor FileNameLength
+	// behave identically.
+	buf := make([]byte, bufSize+4096)
 	info := (*fileRenameInfo)(unsafe.Pointer(&buf[0]))
 	info.ReplaceIfExists = 1
 	info.RootDirectory = 0

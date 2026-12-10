@@ -5,6 +5,7 @@ package main
 import (
 	"errors"
 	"math/rand"
+	"net"
 	"os"
 	"path/filepath"
 	"testing"
@@ -51,6 +52,32 @@ func freeVsockPort(t *testing.T) uint32 {
 	}
 	t.Fatal("no free vsock port after 16 tries")
 	return 0
+}
+
+// skipIfNoVsockTransport is the cross-platform skip probe used by the shared
+// rename-stress harness (vsock_stress_test.go).
+func skipIfNoVsockTransport(t *testing.T) {
+	t.Helper()
+	skipIfNoVsock(t)
+}
+
+// TestVsockRenameStressCount is the L8 regression lock: concurrent
+// create/write/rename-replace/readback cycles over AF_VSOCK loopback with
+// exact file-set accounting. ANY stray file or unexpected rename ENOENT
+// fails the test. Knobs: VSOCK_STRESS_WORKERS (8), VSOCK_STRESS_SECONDS
+// (30), VSOCK_STRESS_PAYLOAD (67), VSOCK_STRESS_MSIZE (0=default),
+// VSOCK_STRESS_SHARED (0/1).
+func TestVsockRenameStressCount(t *testing.T) {
+	skipIfNoVsockTransport(t)
+	port := freeVsockPort(t)
+	l, err := vsockListen(port)
+	if err != nil {
+		t.Fatalf("vsockListen: %v", err)
+	}
+	dir := t.TempDir()
+	runRenameWorkload(t, l, dir, func() (net.Conn, error) {
+		return vsockDial(port)
+	}, loadVsockStressConfig(t))
 }
 
 // TestVsockBindFreeAndOccupied is S3: a free port binds, and rebinding the
