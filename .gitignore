@@ -15,5 +15,6 @@ evidence/
 .codegraph/
 .crystallize/
 .zvec-grep/
+.engram/
 # Build outputs: never committed.
 *.exe
