@@ -15,6 +15,7 @@
 package p9
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -41,6 +42,13 @@ type handler interface {
 	// message which will be sent back to the client. It may be useful to
 	// use newErr to automatically extract an error message.
 	handle(cs *connState) message
+}
+
+// contextHandler is a handler of a message whose request may wait, such as
+// for a lock, and so needs the context of the request, which a Tflush of
+// its tag or the end of the connection cancels.
+type contextHandler interface {
+	handleContext(ctx context.Context, cs *connState) message
 }
 
 // handle implements handler.handle.
@@ -115,6 +123,9 @@ func (t *tversion) handle(cs *connState) message {
 
 // handle implements handler.handle.
 func (t *tflush) handle(cs *connState) message {
+	// End the request first: one that waits, such as for a lock, would
+	// otherwise keep the flush from ever answering.
+	cs.CancelTag(t.OldTag)
 	cs.WaitTag(t.OldTag)
 	return &rflush{}
 }
@@ -1118,8 +1129,8 @@ func (t *tstatfs) handle(cs *connState) message {
 	return &rstatfs{st}
 }
 
-// handle implements handler.handle.
-func (t *tlock) handle(cs *connState) message {
+// handleContext implements contextHandler.handleContext.
+func (t *tlock) handleContext(ctx context.Context, cs *connState) message {
 	// Lookup the fid.
 	ref, ok := cs.LookupFID(t.fid)
 	if !ok {
@@ -1140,22 +1151,35 @@ func (t *tlock) handle(cs *connState) message {
 		if _, _, err := GlobalLockTable.tryLock(fileID, ownerClient, ownerPID, Unlock, t.Start, t.Length, ref); err != nil {
 			return newErr(err)
 		}
-		status, err := ref.file.Lock(ownerPID, Unlock, t.Flags, t.Start, t.Length, ownerClient)
+		status, err := lockWithContext(ctx, ref, t)
 		if err != nil {
 			return newErr(err)
 		}
 		return &rlock{Status: status}
 	}
-	// Table-first deny: conflicting grant returns Blocked without delegating.
+	// Table-first: a conflicting grant waits when the request asks to
+	// block (LockFlagsBlock), ending on grant, flush, or connection-end
+	// via ctx; a non-blocking conflict is denied without delegating.
 	// Rejected input (bad type, ENOLCK cap) returns Rerror with state unchanged.
 	tableStatus, added, err := GlobalLockTable.tryLock(fileID, ownerClient, ownerPID, t.Type, t.Start, t.Length, ref)
 	if err != nil {
 		return newErr(err)
 	}
 	if tableStatus == LockStatusBlocked {
-		return &rlock{Status: LockStatusBlocked}
+		if t.Flags&LockFlagsBlock == 0 {
+			return &rlock{Status: LockStatusBlocked}
+		}
+		tableStatus, added, err = GlobalLockTable.waitForLock(ctx, fileID, ownerClient, ownerPID, t.Type, t.Start, t.Length, ref)
+		if err != nil {
+			return newErr(err)
+		}
+		if tableStatus == LockStatusBlocked {
+			// Ended by flush or connection-end: the lock was not
+			// taken, so answer Blocked truthfully and take nothing.
+			return &rlock{Status: LockStatusBlocked}
+		}
 	}
-	status, err := ref.file.Lock(ownerPID, t.Type, t.Flags, t.Start, t.Length, ownerClient)
+	status, err := lockWithContext(ctx, ref, t)
 	if err != nil {
 		// Best-effort rollback, but only of what THIS call added:
 		// idempotent cover adds nothing and must not disturb the
@@ -1171,6 +1195,32 @@ func (t *tlock) handle(cs *connState) message {
 		}
 	}
 	return &rlock{Status: status}
+}
+
+// lockWithContext delegates a lock request to a ContextLocker backend with
+// the request context when the backend implements one, and to Lock
+// otherwise. The lockTrackedFile wrapper is unwrapped first: embedding
+// promotes only File methods, so a direct assertion would always miss a
+// ContextLocker backend (as with LockGetter, see fileLockGetter).
+func lockWithContext(ctx context.Context, ref *fidRef, t *tlock) (LockStatus, error) {
+	if lc, ok := fileLockContexter(ref.file); ok {
+		return lc.LockContext(ctx, int(t.PID), t.Type, t.Flags, t.Start, t.Length, t.Client)
+	}
+	return ref.file.Lock(int(t.PID), t.Type, t.Flags, t.Start, t.Length, t.Client)
+}
+
+// fileLockContexter unwraps lockTrackedFile to preserve the ContextLocker
+// contract across the wrapper.
+func fileLockContexter(f File) (ContextLocker, bool) {
+	if w, ok := f.(*lockTrackedFile); ok {
+		if w == nil || w.File == nil {
+			return nil, false
+		}
+		g, ok := w.File.(ContextLocker)
+		return g, ok
+	}
+	g, ok := f.(ContextLocker)
+	return g, ok
 }
 
 // handle implements handler.handle.

@@ -32,6 +32,7 @@
 package p9
 
 import (
+	"context"
 	"sync"
 
 	"github.com/Seinra/Tether/linux"
@@ -62,6 +63,10 @@ type LockTable struct {
 	entries    map[uint64][]lockEntry
 	total      int
 	maxEntries int
+	// wake is closed and replaced on every mutation that could unblock
+	// a waiter (grant, unlock, purge). Waiters subscribe then re-check,
+	// so no wakeup is missed either way (S2).
+	wake chan struct{}
 }
 
 // NewLockTable returns an empty table capped at maxEntries.
@@ -72,6 +77,7 @@ func NewLockTable(maxEntries int) *LockTable {
 	return &LockTable{
 		entries:    make(map[uint64][]lockEntry),
 		maxEntries: maxEntries,
+		wake:       make(chan struct{}),
 	}
 }
 
@@ -212,6 +218,7 @@ func (t *LockTable) tryLock(fileID uint64, client string, pid int, typ LockType,
 	}
 	t.entries[fileID] = newList
 	t.total = newTotal
+	t.broadcastLocked()
 	return LockStatusOK, true, nil
 }
 
@@ -291,6 +298,7 @@ func (t *LockTable) unlock(fileID uint64, client string, pid int, start, length 
 		t.entries[fileID] = kept
 	}
 	t.total += len(kept) - len(list)
+	t.broadcastLocked()
 	return nil
 }
 
@@ -323,11 +331,13 @@ func (t *LockTable) purgeCreator(creator *fidRef) {
 	shared := underlyingFile(creator.file)
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	removed := 0
 	for fileID, list := range t.entries {
 		kept := list[:0]
 		for _, e := range list {
 			if e.creator == creator || (shared != nil && e.shared != nil && e.shared == shared) {
 				t.total--
+				removed++
 				continue
 			}
 			kept = append(kept, e)
@@ -339,6 +349,45 @@ func (t *LockTable) purgeCreator(creator *fidRef) {
 			delete(t.entries, fileID)
 		} else {
 			t.entries[fileID] = kept
+		}
+	}
+	if removed > 0 {
+		t.broadcastLocked()
+	}
+}
+
+// broadcastLocked wakes table waiters. The caller holds t.mu; a mutation
+// that could unblock a waiter (grant, unlock, purge) closes the channel so
+// every subscriber retries, then replaces it for the next generation.
+func (t *LockTable) broadcastLocked() {
+	close(t.wake)
+	t.wake = make(chan struct{})
+}
+
+// waitForLock grants like tryLock, but a Blocked conflict waits for a table
+// change or for ctx to end (flush/conn-end) instead of denying at once.
+// Cancelled waits report Blocked with nothing added: the lock was not
+// taken, and rejected input still leaves stored state unchanged.
+func (t *LockTable) waitForLock(ctx context.Context, fileID uint64, client string, pid int, typ LockType, start, length uint64, creator *fidRef) (LockStatus, bool, error) {
+	st, added, err := t.tryLock(fileID, client, pid, typ, start, length, creator)
+	if st != LockStatusBlocked || err != nil {
+		return st, added, err
+	}
+	for {
+		t.mu.Lock()
+		ch := t.wake
+		t.mu.Unlock()
+		// Re-check after subscribing: a change between the first
+		// tryLock and the subscribe is seen here; a change after the
+		// subscribe closes ch. No wakeup is missed either way.
+		st, added, err := t.tryLock(fileID, client, pid, typ, start, length, creator)
+		if st != LockStatusBlocked || err != nil {
+			return st, added, err
+		}
+		select {
+		case <-ctx.Done():
+			return LockStatusBlocked, false, nil
+		case <-ch:
 		}
 	}
 }
