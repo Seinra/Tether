@@ -30,3 +30,7 @@ commands:
   # VALIDATION_GATES post-phase per-path.
   - command: "go test -count=1 ./tether/... ./internal/... ./fsimpl/..."
     backend: exec
+  # version/ hermetic pin tests (~2s, added with the
+  # 0.7.0 single-source pack; no network/VM).
+  - command: "go test -count=1 ./version/..."
+    backend: exec
