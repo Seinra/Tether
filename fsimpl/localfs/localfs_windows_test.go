@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/Seinra/Tether/p9"
+	"github.com/Seinra/Tether/tether"
 )
 
 // TestGetAttrExecutable checks that regular files on Windows are reported
@@ -15,7 +15,7 @@ func TestGetAttrExecutable(t *testing.T) {
 	for _, tt := range []struct {
 		name     string
 		readOnly bool
-		want     p9.FileMode
+		want     tether.FileMode
 	}{
 		{name: "rw", want: 0777},
 		{name: "ro", readOnly: true, want: 0555},
@@ -43,7 +43,7 @@ func TestGetAttrExecutable(t *testing.T) {
 			}
 			defer f.Close()
 
-			_, _, attr, err := f.GetAttr(p9.AttrMask{Mode: true})
+			_, _, attr, err := f.GetAttr(tether.AttrMask{Mode: true})
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -8,10 +8,10 @@ import (
 )
 
 // errUsage signals that the caller should print Usage and exit 0.
-// It preserves the historical no-args/many-args behavior of p9ufs.
+// It preserves the historical no-args/many-args behavior of tether.
 var errUsage = errors.New("usage")
 
-// listenConfig is the resolved bind configuration for p9ufs.
+// listenConfig is the resolved bind configuration for tether.
 type listenConfig struct {
 	// network is "tcp", "unix", or "vsock".
 	network string
@@ -31,14 +31,14 @@ type listenConfig struct {
 //   - 0/2+ args in tcp/unix mode      -> errUsage (Usage + exit 0).
 func resolveListen(unixMode bool, vsockPort uint, args []string) (listenConfig, error) {
 	if unixMode && vsockPort != 0 {
-		return listenConfig{}, errors.New("p9ufs: -unix and -vsock are mutually exclusive")
+		return listenConfig{}, errors.New("tether: -unix and -vsock are mutually exclusive")
 	}
 	if vsockPort != 0 {
 		if len(args) != 0 {
-			return listenConfig{}, fmt.Errorf("p9ufs: -vsock takes no address argument (%d given); the service comes from the -vsock value", len(args))
+			return listenConfig{}, fmt.Errorf("tether: -vsock takes no address argument (%d given); the service comes from the -vsock value", len(args))
 		}
 		if uint64(vsockPort) > math.MaxUint32 {
-			return listenConfig{}, fmt.Errorf("p9ufs: -vsock port %d out of range (max %d)", vsockPort, uint64(math.MaxUint32))
+			return listenConfig{}, fmt.Errorf("tether: -vsock port %d out of range (max %d)", vsockPort, uint64(math.MaxUint32))
 		}
 		return listenConfig{network: "vsock", vsockPort: uint32(vsockPort)}, nil
 	}

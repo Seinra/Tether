@@ -4,7 +4,7 @@ import (
 	"os"
 
 	"github.com/Seinra/Tether/linux"
-	"github.com/Seinra/Tether/p9"
+	"github.com/Seinra/Tether/tether"
 	"golang.org/x/sys/windows"
 )
 
@@ -46,28 +46,28 @@ func localToQid(path string, info os.FileInfo) (uint64, error) {
 	return x, nil
 }
 
-// lock implements p9.File.Lock via the server-side advisory table.
+// lock implements tether.File.Lock via the server-side advisory table.
 // ENOSYS stub retired on this path only: the table verdict is authoritative
 // on Windows (no kernel POSIX lane). Unlock is permissive here (ignores
 // not-held) for handler+Local double-delegate idempotence; rejection of a
-// genuinely non-held Unlock is enforced at the p9 table/handler layer
+// genuinely non-held Unlock is enforced at the tether table/handler layer
 // (TableUnlock/Handler return EINVAL with state unchanged). Invalid types
 // are rejected with EINVAL without mutating stored state.
-func (l *Local) lock(pid int, locktype p9.LockType, flags p9.LockFlags, start, length uint64, client string) (p9.LockStatus, error) {
-	if locktype != p9.ReadLock && locktype != p9.WriteLock && locktype != p9.Unlock {
-		return p9.LockStatusError, linux.EINVAL
+func (l *Local) lock(pid int, locktype tether.LockType, flags tether.LockFlags, start, length uint64, client string) (tether.LockStatus, error) {
+	if locktype != tether.ReadLock && locktype != tether.WriteLock && locktype != tether.Unlock {
+		return tether.LockStatusError, linux.EINVAL
 	}
 	fileID, err := localFileID(l)
 	if err != nil {
-		return p9.LockStatusError, err
+		return tether.LockStatusError, err
 	}
-	if locktype == p9.Unlock {
-		_ = p9.TableUnlock(fileID, client, pid, start, length)
-		return p9.LockStatusOK, nil
+	if locktype == tether.Unlock {
+		_ = tether.TableUnlock(fileID, client, pid, start, length)
+		return tether.LockStatusOK, nil
 	}
-	status, err := p9.TableTryLock(fileID, client, pid, locktype, start, length)
+	status, err := tether.TableTryLock(fileID, client, pid, locktype, start, length)
 	if err != nil {
-		return p9.LockStatusError, err
+		return tether.LockStatusError, err
 	}
 	return status, nil
 }

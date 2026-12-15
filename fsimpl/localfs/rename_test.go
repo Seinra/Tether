@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/Seinra/Tether/p9"
+	"github.com/Seinra/Tether/tether"
 )
 
 // Composer scenario 1: rename over an existing file must replace it.
@@ -59,7 +59,7 @@ func TestRenameWhileSourceOpen(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer src.Close()
-	if _, _, err := src.Open(p9.ReadOnly); err != nil {
+	if _, _, err := src.Open(tether.ReadOnly); err != nil {
 		t.Fatal(err)
 	}
 
@@ -91,7 +91,7 @@ func TestTempFileReplaceVia9P(t *testing.T) {
 	}
 	defer root.Close()
 
-	tmp, _, _, err := root.Create("tmp", p9.ReadWrite, 0644, p9.NoUID, p9.NoGID)
+	tmp, _, _, err := root.Create("tmp", tether.ReadWrite, 0644, tether.NoUID, tether.NoGID)
 	if err != nil {
 		t.Fatal(err)
 	}

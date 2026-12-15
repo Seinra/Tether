@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-package p9_test
+package tether_test
 
 import (
 	"errors"
@@ -22,7 +22,7 @@ import (
 
 	"github.com/Seinra/Tether/fsimpl/templatefs"
 	"github.com/Seinra/Tether/linux"
-	"github.com/Seinra/Tether/p9"
+	"github.com/Seinra/Tether/tether"
 )
 
 // xattrFile is a single-node file whose extended attributes are fixed at
@@ -34,15 +34,15 @@ type xattrFile struct {
 	xattrs map[string][]byte
 }
 
-func (f *xattrFile) Walk(names []string) ([]p9.QID, p9.File, error) {
+func (f *xattrFile) Walk(names []string) ([]tether.QID, tether.File, error) {
 	if len(names) == 0 {
-		return []p9.QID{f.qid()}, f, nil
+		return []tether.QID{f.qid()}, f, nil
 	}
 	return nil, nil, linux.ENOENT
 }
 
-func (f *xattrFile) GetAttr(p9.AttrMask) (p9.QID, p9.AttrMask, p9.Attr, error) {
-	return f.qid(), p9.AttrMask{Mode: true}, p9.Attr{Mode: p9.ModeRegular | 0o644}, nil
+func (f *xattrFile) GetAttr(tether.AttrMask) (tether.QID, tether.AttrMask, tether.Attr, error) {
+	return f.qid(), tether.AttrMask{Mode: true}, tether.Attr{Mode: tether.ModeRegular | 0o644}, nil
 }
 
 func (f *xattrFile) GetXattr(attr string) ([]byte, error) {
@@ -62,24 +62,24 @@ func (f *xattrFile) ListXattrs() ([]string, error) {
 	return names, nil
 }
 
-func (f *xattrFile) qid() p9.QID { return p9.QID{Type: p9.TypeRegular, Path: 1} }
+func (f *xattrFile) qid() tether.QID { return tether.QID{Type: tether.TypeRegular, Path: 1} }
 
 type xattrAttacher struct{ root *xattrFile }
 
-func (a xattrAttacher) Attach() (p9.File, error) { return a.root, nil }
+func (a xattrAttacher) Attach() (tether.File, error) { return a.root, nil }
 
-// serveXattr stands up an in-process p9 server backed by root over a net.Pipe
+// serveXattr stands up an in-process tether server backed by root over a net.Pipe
 // and returns a connected client. The returned cleanup tears both down.
-func serveXattr(t *testing.T, root *xattrFile) (p9.File, func()) {
+func serveXattr(t *testing.T, root *xattrFile) (tether.File, func()) {
 	t.Helper()
 	srv, cli := net.Pipe()
-	s := p9.NewServer(xattrAttacher{root: root})
+	s := tether.NewServer(xattrAttacher{root: root})
 	done := make(chan struct{})
 	go func() {
 		_ = s.Handle(srv, srv)
 		close(done)
 	}()
-	c, err := p9.NewClient(cli)
+	c, err := tether.NewClient(cli)
 	if err != nil {
 		_ = srv.Close()
 		_ = cli.Close()

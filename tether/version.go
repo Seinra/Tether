@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-package p9
+package tether
 
 import (
 	"fmt"
@@ -52,13 +52,13 @@ func HighestVersionString() string {
 }
 
 // parseVersion parses a Tversion version string into a numeric version number
-// if the version string is supported by p9.  Otherwise returns (0, false).
+// if the version string is supported by tether.  Otherwise returns (0, false).
 //
 // From Tversion(9P): "Version strings are defined such that, if the client string
 // contains one or more period characters, the initial substring up to but not
 // including any single period in the version string defines a version of the protocol."
 //
-// p9 intentionally diverges from this and always requires that the version string
+// tether intentionally diverges from this and always requires that the version string
 // start with 9P2000.L to express that it is always compatible with 9P2000.L.  The
 // only supported versions extensions are of the format 9p2000.L.Google.X where X
 // is an ever increasing version counter.
@@ -99,7 +99,7 @@ func parseVersion(str string) (baseVersion, uint32, bool) {
 	}
 }
 
-// versionString formats a p9 version number into a Tversion version string.
+// versionString formats a tether version number into a Tversion version string.
 func versionString(baseVersion baseVersion, version uint32) string {
 	// Special case the base version so that clients expecting this string
 	// instead of the 9P2000.L.Google.0 equivalent get it.  This is important

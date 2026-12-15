@@ -10,7 +10,7 @@ import (
 	"sync/atomic"
 	"syscall"
 
-	"github.com/Seinra/Tether/p9"
+	"github.com/Seinra/Tether/tether"
 	"golang.org/x/sys/unix"
 )
 
@@ -135,54 +135,54 @@ func localToQid(_ string, fi os.FileInfo) (uint64, error) {
 	return q.(uint64), nil
 }
 
-// lock implements p9.File.Lock: table-first, then real flock (Linux lane
+// lock implements tether.File.Lock: table-first, then real flock (Linux lane
 // preserved after a table grant; Unlock clears both). Table conflicts deny
 // without touching the kernel; kernel Blocks roll the table grant back.
 // Unlock is permissive on the table half (ignores not-held) for handler
 // plus Local double-delegate idempotence; genuine non-held rejection lives
-// at the p9 table/handler layer. EBADF/Reclaim/invalid-type behavior
+// at the tether table/handler layer. EBADF/Reclaim/invalid-type behavior
 // preserved with no table mutation.
-func (l *Local) lock(pid int, locktype p9.LockType, flags p9.LockFlags, start, length uint64, client string) (p9.LockStatus, error) {
+func (l *Local) lock(pid int, locktype tether.LockType, flags tether.LockFlags, start, length uint64, client string) (tether.LockStatus, error) {
 	if l.file == nil {
-		return p9.LockStatusError, unix.EBADF
+		return tether.LockStatusError, unix.EBADF
 	}
 	var cmd int
 	switch flags {
-	case p9.LockFlagsBlock:
+	case tether.LockFlagsBlock:
 		cmd = unix.F_SETLKW
-	case p9.LockFlagsReclaim:
-		return p9.LockStatusError, unix.ENOSYS
+	case tether.LockFlagsReclaim:
+		return tether.LockStatusError, unix.ENOSYS
 	default:
 		cmd = unix.F_SETLK
 	}
 	var t int16
 	switch locktype {
-	case p9.ReadLock:
+	case tether.ReadLock:
 		t = unix.F_RDLCK
-	case p9.WriteLock:
+	case tether.WriteLock:
 		t = unix.F_WRLCK
-	case p9.Unlock:
+	case tether.Unlock:
 		t = unix.F_UNLCK
 	default:
-		return p9.LockStatusError, unix.ENOSYS
+		return tether.LockStatusError, unix.ENOSYS
 	}
 	// Table-first (advisory coherence). No table mutation on the
 	// early-return paths above.
 	fileID, err := localFileID(l)
 	if err != nil {
-		return p9.LockStatusError, err
+		return tether.LockStatusError, err
 	}
 	added := false
-	if locktype == p9.Unlock {
+	if locktype == tether.Unlock {
 		// Permissive table half for handler+Local double-delegate.
-		_ = p9.TableUnlock(fileID, client, pid, start, length)
+		_ = tether.TableUnlock(fileID, client, pid, start, length)
 	} else {
-		tableStatus, wasAdded, err := p9.TableTryLockAdded(fileID, client, pid, locktype, start, length)
+		tableStatus, wasAdded, err := tether.TableTryLockAdded(fileID, client, pid, locktype, start, length)
 		if err != nil {
-			return p9.LockStatusError, err
+			return tether.LockStatusError, err
 		}
-		if tableStatus == p9.LockStatusBlocked {
-			return p9.LockStatusBlocked, nil
+		if tableStatus == tether.LockStatusBlocked {
+			return tether.LockStatusBlocked, nil
 		}
 		// Kernel denial below rolls back only what THIS call added:
 		// an idempotent cover adds nothing and the pre-existing
@@ -199,15 +199,15 @@ func (l *Local) lock(pid int, locktype p9.LockType, flags p9.LockFlags, start, l
 		if errors.Is(err, unix.EAGAIN) || errors.Is(err, unix.EACCES) {
 			// Kernel denial rolls back the table grant (grant path only;
 			// Unlock already cleared the table half).
-			if locktype != p9.Unlock && added {
-				_ = p9.TableUnlock(fileID, client, pid, start, length)
+			if locktype != tether.Unlock && added {
+				_ = tether.TableUnlock(fileID, client, pid, start, length)
 			}
-			return p9.LockStatusBlocked, nil
+			return tether.LockStatusBlocked, nil
 		}
-		if locktype != p9.Unlock && added {
-			_ = p9.TableUnlock(fileID, client, pid, start, length)
+		if locktype != tether.Unlock && added {
+			_ = tether.TableUnlock(fileID, client, pid, start, length)
 		}
-		return p9.LockStatusError, err
+		return tether.LockStatusError, err
 	}
-	return p9.LockStatusOK, nil
+	return tether.LockStatusOK, nil
 }

@@ -18,7 +18,7 @@ import (
 
 	"github.com/Seinra/Tether/fsimpl/localfs"
 	"github.com/Seinra/Tether/fsimpl/xattr"
-	"github.com/Seinra/Tether/p9"
+	"github.com/Seinra/Tether/tether"
 	"github.com/hugelgupf/vmtest/guest"
 	"github.com/u-root/u-root/pkg/mount"
 	"github.com/u-root/u-root/pkg/sh"
@@ -84,10 +84,10 @@ func TestMountHostDirectory(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		if err := unix.Setxattr(p, "user.p9.test", []byte("y"), 0); err != nil {
+		if err := unix.Setxattr(p, "user.tether.test", []byte("y"), 0); err != nil {
 			t.Fatalf("Setxattr: %v", err)
 		}
-		if err := unix.Setxattr(p, "user.p9.test2", []byte("y"), 0); err != nil {
+		if err := unix.Setxattr(p, "user.tether.test2", []byte("y"), 0); err != nil {
 			t.Fatalf("Setxattr: %v", err)
 		}
 
@@ -99,8 +99,8 @@ func TestMountHostDirectory(t *testing.T) {
 		t.Logf("Xattrs: %v", xattrs)
 
 		want := []string{
-			"user.p9.test",
-			"user.p9.test2",
+			"user.tether.test",
+			"user.tether.test2",
 		}
 		sort.Strings(xattrs)
 		sort.Strings(want)
@@ -116,27 +116,27 @@ func TestMountHostDirectory(t *testing.T) {
 		}
 
 		// No flag can create an attribute.
-		if err := unix.Setxattr(p, "user.p9.test", []byte("y"), 0); err != nil {
+		if err := unix.Setxattr(p, "user.tether.test", []byte("y"), 0); err != nil {
 			t.Fatalf("Setxattr = %v", err)
 		}
 
 		// XATTR_CREATE fails if the attribute already exists.
-		if err := unix.Setxattr(p, "user.p9.test", []byte("n"), unix.XATTR_CREATE); !errors.Is(err, unix.EEXIST) {
+		if err := unix.Setxattr(p, "user.tether.test", []byte("n"), unix.XATTR_CREATE); !errors.Is(err, unix.EEXIST) {
 			t.Fatalf("Setxattr = %v, want EEXIST", err)
 		}
 
 		// XATTR_REPLACE will replace the attribute + value.
-		if err := unix.Setxattr(p, "user.p9.test", []byte("n"), unix.XATTR_REPLACE); err != nil {
+		if err := unix.Setxattr(p, "user.tether.test", []byte("n"), unix.XATTR_REPLACE); err != nil {
 			t.Fatalf("Setxattr = %v", err)
 		}
 
 		// XATTR_REPLACE must operate on an existing attribute, or it fails.
-		if err := unix.Setxattr(p, "user.p9.doesnotexist", []byte("n"), unix.XATTR_REPLACE); !errors.Is(err, unix.ENODATA) {
+		if err := unix.Setxattr(p, "user.tether.doesnotexist", []byte("n"), unix.XATTR_REPLACE); !errors.Is(err, unix.ENODATA) {
 			t.Fatalf("Setxattr = %v", err)
 		}
 
 		// No flag can replace an existing attribute.
-		if err := unix.Setxattr(p, "user.p9.test", []byte("y"), 0); err != nil {
+		if err := unix.Setxattr(p, "user.tether.test", []byte("y"), 0); err != nil {
 			t.Fatalf("Setxattr = %v", err)
 		}
 	})
@@ -147,11 +147,11 @@ func TestMountHostDirectory(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		if err := unix.Setxattr(p, "user.p9.test", []byte("y"), 0); err != nil {
+		if err := unix.Setxattr(p, "user.tether.test", []byte("y"), 0); err != nil {
 			t.Fatalf("Setxattr = %v", err)
 		}
 
-		got, err := xattr.Get(p, "user.p9.test")
+		got, err := xattr.Get(p, "user.tether.test")
 		if err != nil {
 			t.Fatalf("Getxattr() = %v", err)
 		}
@@ -167,14 +167,14 @@ func TestMountHostDirectory(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		if err := unix.Setxattr(p, "user.p9.test", []byte("y"), 0); err != nil {
+		if err := unix.Setxattr(p, "user.tether.test", []byte("y"), 0); err != nil {
 			t.Fatalf("Setxattr: %v", err)
 		}
-		if err := unix.Setxattr(p, "user.p9.test2", []byte("y"), 0); err != nil {
+		if err := unix.Setxattr(p, "user.tether.test2", []byte("y"), 0); err != nil {
 			t.Fatalf("Setxattr: %v", err)
 		}
 
-		if err := unix.Removexattr(p, "user.p9.test"); err != nil {
+		if err := unix.Removexattr(p, "user.tether.test"); err != nil {
 			t.Errorf("Removexattr = %v", err)
 		}
 
@@ -184,7 +184,7 @@ func TestMountHostDirectory(t *testing.T) {
 		}
 
 		want := []string{
-			"user.p9.test2",
+			"user.tether.test2",
 		}
 		if !reflect.DeepEqual(xattrs, want) {
 			t.Errorf("Listxattr = %v, want %v", xattrs, want)
@@ -213,7 +213,7 @@ func TestGuestServer(t *testing.T) {
 	serverPort := serverSocket.Addr().(*net.TCPAddr).Port
 
 	// Run the server.
-	s := p9.NewServer(localfs.Attacher(tmp), p9.WithServerLogger(ulogtest.Logger{TB: t}))
+	s := tether.NewServer(localfs.Attacher(tmp), tether.WithServerLogger(ulogtest.Logger{TB: t}))
 	var wg sync.WaitGroup
 	wg.Add(1)
 	go func() {
@@ -229,11 +229,11 @@ func TestGuestServer(t *testing.T) {
 	}
 	defer os.RemoveAll(targetDir)
 
-	p9mp, err := mount.Mount("127.0.0.1", targetDir, "9p", fmt.Sprintf("trans=tcp,msize=4096,port=%d", serverPort), 0)
+	tethermp, err := mount.Mount("127.0.0.1", targetDir, "9p", fmt.Sprintf("trans=tcp,msize=4096,port=%d", serverPort), 0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer p9mp.Unmount(0)
+	defer tethermp.Unmount(0)
 
 	t.Run("xattr-set-larger-than-msize", func(t *testing.T) {
 		p := filepath.Join(targetDir, "xattrlargerthanmsize")
@@ -242,11 +242,11 @@ func TestGuestServer(t *testing.T) {
 		}
 
 		attr := bytes.Repeat([]byte("y"), 5000)
-		if err := unix.Setxattr(p, "trusted.p9.test", attr, 0); err != nil {
+		if err := unix.Setxattr(p, "trusted.tether.test", attr, 0); err != nil {
 			t.Fatalf("Setxattr = %v", err)
 		}
 
-		got, err := xattr.Get(p, "trusted.p9.test")
+		got, err := xattr.Get(p, "trusted.tether.test")
 		if err != nil {
 			t.Fatalf("Getxattr = %v", err)
 		}
@@ -267,7 +267,7 @@ func TestGuestServer(t *testing.T) {
 		const alphabet = "ABCDEFGHIJKLMNOPQRST" // UVWXYZ"
 		for _, a := range alphabet {
 			// Max attribute name size: 255
-			attr := fmt.Sprintf("trusted.p9.%s%c", bytes.Repeat([]byte("z"), 242), a)
+			attr := fmt.Sprintf("trusted.tether.%s%c", bytes.Repeat([]byte("z"), 242), a)
 			attrs = append(attrs, attr)
 			if err := unix.Setxattr(p, attr, []byte("y"), 0); err != nil {
 				t.Fatalf("Setxattr(%s) = %v", attr, err)

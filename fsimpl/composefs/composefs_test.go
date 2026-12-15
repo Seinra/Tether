@@ -23,7 +23,7 @@ import (
 	"github.com/Seinra/Tether/fsimpl/localfs"
 	"github.com/Seinra/Tether/fsimpl/staticfs"
 	"github.com/Seinra/Tether/fsimpl/test"
-	"github.com/Seinra/Tether/p9"
+	"github.com/Seinra/Tether/tether"
 )
 
 func TestFilesMatch(t *testing.T) {
@@ -46,20 +46,20 @@ func TestFilesMatch(t *testing.T) {
 	test.TestReadOnlyFS(t, attacher,
 		test.WithDir("", "foo.txt", "baz.txt", "localfs"),
 		test.WithDir("localfs", "somefile"),
-		test.WithFile("foo.txt", "barbarbar", p9.Attr{
-			Mode:      p9.ModeRegular | 0666,
+		test.WithFile("foo.txt", "barbarbar", tether.Attr{
+			Mode:      tether.ModeRegular | 0666,
 			Size:      9,
 			BlockSize: 4096,
-		}, p9.AttrMaskAll),
-		test.WithFile("baz.txt", "barbarbarbar", p9.Attr{
-			Mode:      p9.ModeRegular | 0666,
+		}, tether.AttrMaskAll),
+		test.WithFile("baz.txt", "barbarbarbar", tether.Attr{
+			Mode:      tether.ModeRegular | 0666,
 			Size:      12,
 			BlockSize: 4096,
-		}, p9.AttrMaskAll),
-		test.WithFile("localfs/somefile", "hahaha", p9.Attr{
-			Mode: p9.ModeRegular | localfsPerm(),
+		}, tether.AttrMaskAll),
+		test.WithFile("localfs/somefile", "hahaha", tether.Attr{
+			Mode: tether.ModeRegular | localfsPerm(),
 			Size: 6,
-		}, p9.AttrMask{Mode: true, Size: true}),
+		}, tether.AttrMask{Mode: true, Size: true}),
 	)
 }
 
@@ -69,7 +69,7 @@ func TestFilesMatch(t *testing.T) {
 // with the execute bits set, the way Go already does for directories. The
 // staticfs files above are unaffected: they synthesise their own modes rather
 // than reading one off the host.
-func localfsPerm() p9.FileMode {
+func localfsPerm() tether.FileMode {
 	if runtime.GOOS == "windows" {
 		return 0777
 	}

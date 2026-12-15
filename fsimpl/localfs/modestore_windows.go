@@ -18,7 +18,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/Seinra/Tether/p9"
+	"github.com/Seinra/Tether/tether"
 	"golang.org/x/sys/windows"
 )
 
@@ -121,6 +121,6 @@ func heuristicExec(filePath string, fileInfo os.FileInfo) bool {
 // defaultExecMode is the #123 default: keep the modeFromOS behavior of
 // reporting regular files executable (0777/0555) when neither the store
 // nor the heuristic speaks.
-func defaultExecMode(mode p9.FileMode) p9.FileMode {
+func defaultExecMode(mode tether.FileMode) tether.FileMode {
 	return mode | execBitMask
 }

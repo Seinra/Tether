@@ -4,11 +4,11 @@ package localfs
 
 import (
 	"github.com/Seinra/Tether/fsimpl/xattr"
-	"github.com/Seinra/Tether/p9"
+	"github.com/Seinra/Tether/tether"
 	"golang.org/x/sys/unix"
 )
 
-func (l *Local) SetXattr(attr string, data []byte, flags p9.XattrFlags) error {
+func (l *Local) SetXattr(attr string, data []byte, flags tether.XattrFlags) error {
 	return unix.Setxattr(l.path, attr, data, int(flags))
 }
 

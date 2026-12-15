@@ -25,7 +25,7 @@ import (
 
 	"github.com/Seinra/Tether/fsimpl/test"
 	"github.com/Seinra/Tether/internal"
-	"github.com/Seinra/Tether/p9"
+	"github.com/Seinra/Tether/tether"
 )
 
 func TestLocalFS(t *testing.T) {
@@ -57,7 +57,7 @@ func TestQidStableAcrossRename(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	q1, _, _, err := file.GetAttr(p9.AttrMaskAll)
+	q1, _, _, err := file.GetAttr(tether.AttrMaskAll)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -68,7 +68,7 @@ func TestQidStableAcrossRename(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	q2, _, _, err := file2.GetAttr(p9.AttrMaskAll)
+	q2, _, _, err := file2.GetAttr(tether.AttrMaskAll)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -106,9 +106,9 @@ func TestSetAttr(t *testing.T) {
 	// to a second, which would make an exact comparison flaky.
 	mtime := time.Unix(1234, 0)
 	if err := file.SetAttr(
-		p9.SetAttrMask{Permissions: true, Size: true, MTime: true, MTimeNotSystemTime: true},
-		p9.SetAttr{
-			Permissions:      p9.Setuid | 0600,
+		tether.SetAttrMask{Permissions: true, Size: true, MTime: true, MTimeNotSystemTime: true},
+		tether.SetAttr{
+			Permissions:      tether.Setuid | 0600,
 			Size:             5,
 			MTimeSeconds:     uint64(mtime.Unix()),
 			MTimeNanoSeconds: uint64(mtime.Nanosecond()),
@@ -142,8 +142,8 @@ func TestSetAttr(t *testing.T) {
 	// Setting the access time must leave the modification time alone.
 	atime := time.Unix(2345, 0)
 	if err := file.SetAttr(
-		p9.SetAttrMask{ATime: true, ATimeNotSystemTime: true},
-		p9.SetAttr{
+		tether.SetAttrMask{ATime: true, ATimeNotSystemTime: true},
+		tether.SetAttr{
 			ATimeSeconds:     uint64(atime.Unix()),
 			ATimeNanoSeconds: uint64(atime.Nanosecond()),
 		},
@@ -166,17 +166,17 @@ func TestSetAttr(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		return
 	}
-	_, _, ga, err := file.GetAttr(p9.AttrMaskAll)
+	_, _, ga, err := file.GetAttr(tether.AttrMaskAll)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := file.SetAttr(p9.SetAttrMask{UID: true, GID: true}, p9.SetAttr{UID: ga.UID, GID: ga.GID}); err != nil {
+	if err := file.SetAttr(tether.SetAttrMask{UID: true, GID: true}, tether.SetAttr{UID: ga.UID, GID: ga.GID}); err != nil {
 		t.Fatalf("SetAttr(UID, GID) = %v, want nil", err)
 	}
 
 	// Truncating and setting permissions to 0 in a single SetAttr
 	// call must succeed (truncate runs before chmod 0).
-	if err := file.SetAttr(p9.SetAttrMask{Size: true, Permissions: true}, p9.SetAttr{Size: 2, Permissions: 0}); err != nil {
+	if err := file.SetAttr(tether.SetAttrMask{Size: true, Permissions: true}, tether.SetAttr{Size: 2, Permissions: 0}); err != nil {
 		t.Fatalf("SetAttr(Size=2, Permissions=0) = %v, want nil", err)
 	}
 	t.Cleanup(func() { _ = os.Chmod(path, 0600) })
@@ -208,7 +208,7 @@ func TestWriteAtAppend(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, _, err := file.Open(p9.WriteOnly | p9.OpenFlags(os.O_APPEND)); err != nil {
+	if _, _, err := file.Open(tether.WriteOnly | tether.OpenFlags(os.O_APPEND)); err != nil {
 		file.Close()
 		t.Fatalf("Open(O_APPEND) = %v", err)
 	}
@@ -248,7 +248,7 @@ func TestReaddirPagination(t *testing.T) {
 	}
 	defer root.Close()
 
-	if _, _, err := root.Open(p9.ReadOnly); err != nil {
+	if _, _, err := root.Open(tether.ReadOnly); err != nil {
 		t.Fatal(err)
 	}
 

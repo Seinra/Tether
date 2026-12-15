@@ -10,7 +10,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/Seinra/Tether/p9"
+	"github.com/Seinra/Tether/tether"
 )
 
 func openTempFile(t *testing.T, name string) *Local {
@@ -40,24 +40,24 @@ func openTempFile(t *testing.T, name string) *Local {
 // rival owner sees the holder while the owner itself sees Unlock.
 func TestLocalGetLockViaTable(t *testing.T) {
 	l := openTempFile(t, "getlock")
-	if _, _, err := l.Open(p9.ReadWrite); err != nil {
+	if _, _, err := l.Open(tether.ReadWrite); err != nil {
 		t.Fatal(err)
 	}
-	if st, err := l.Lock(1001, p9.WriteLock, 0, 10, 20, "table-owner"); err != nil || st != p9.LockStatusOK {
+	if st, err := l.Lock(1001, tether.WriteLock, 0, 10, 20, "table-owner"); err != nil || st != tether.LockStatusOK {
 		t.Fatalf("Lock = (%v,%v), want (OK,nil)", st, err)
 	}
-	typ, start, length, pid, client, err := l.GetLock(2002, p9.ReadLock, 15, 5, "table-rival")
+	typ, start, length, pid, client, err := l.GetLock(2002, tether.ReadLock, 15, 5, "table-rival")
 	if err != nil {
 		t.Fatalf("GetLock rival: %v", err)
 	}
-	if typ != p9.WriteLock || start != 10 || length != 20 || pid != 1001 || client != "table-owner" {
+	if typ != tether.WriteLock || start != 10 || length != 20 || pid != 1001 || client != "table-owner" {
 		t.Fatalf("GetLock rival = (%v,%d,%d,%d,%q), want (WriteLock,10,20,1001,table-owner)", typ, start, length, pid, client)
 	}
 	// Owner itself sees no conflict (self-check echoes Unlock).
-	if typ, _, _, _, _, err := l.GetLock(1001, p9.ReadLock, 15, 5, "table-owner"); err != nil || typ != p9.Unlock {
+	if typ, _, _, _, _, err := l.GetLock(1001, tether.ReadLock, 15, 5, "table-owner"); err != nil || typ != tether.Unlock {
 		t.Fatalf("GetLock self = (%v,%v), want (Unlock,nil)", typ, err)
 	}
-	if st, err := l.Lock(1001, p9.Unlock, 0, 10, 20, "table-owner"); err != nil || st != p9.LockStatusOK {
+	if st, err := l.Lock(1001, tether.Unlock, 0, 10, 20, "table-owner"); err != nil || st != tether.LockStatusOK {
 		t.Fatalf("Unlock = (%v,%v), want (OK,nil)", st, err)
 	}
 }
@@ -66,25 +66,25 @@ func TestLocalGetLockViaTable(t *testing.T) {
 // state unchanged; Local stays usable afterwards.
 func TestLocalTableUnlockRejectedUnchanged(t *testing.T) {
 	l := openTempFile(t, "unlock-reject")
-	if _, _, err := l.Open(p9.ReadWrite); err != nil {
+	if _, _, err := l.Open(tether.ReadWrite); err != nil {
 		t.Fatal(err)
 	}
 	fileID, err := localFileID(l)
 	if err != nil {
 		t.Fatal(err)
 	}
-	before := p9.GlobalLockTable.Count()
-	if err := p9.TableUnlock(fileID, "ghost", 9999, 0, 10); err == nil {
+	before := tether.GlobalLockTable.Count()
+	if err := tether.TableUnlock(fileID, "ghost", 9999, 0, 10); err == nil {
 		t.Fatalf("TableUnlock non-held: got nil, want rejection")
 	}
-	if got := p9.GlobalLockTable.Count(); got != before {
+	if got := tether.GlobalLockTable.Count(); got != before {
 		t.Fatalf("rejected TableUnlock mutated table: was %d, now %d", before, got)
 	}
 	// File still locks fine afterwards.
-	if st, err := l.Lock(1001, p9.WriteLock, 0, 0, 10, "after"); err != nil || st != p9.LockStatusOK {
+	if st, err := l.Lock(1001, tether.WriteLock, 0, 0, 10, "after"); err != nil || st != tether.LockStatusOK {
 		t.Fatalf("Lock after rejected unlock = (%v,%v), want (OK,nil)", st, err)
 	}
-	if st, err := l.Lock(1001, p9.Unlock, 0, 0, 10, "after"); err != nil || st != p9.LockStatusOK {
+	if st, err := l.Lock(1001, tether.Unlock, 0, 0, 10, "after"); err != nil || st != tether.LockStatusOK {
 		t.Fatalf("Unlock after = (%v,%v), want (OK,nil)", st, err)
 	}
 }

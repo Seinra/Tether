@@ -22,15 +22,15 @@ func TestResolveListenTCP(t *testing.T) {
 }
 
 func TestResolveListenUnix(t *testing.T) {
-	cfg, err := resolveListen(true, 0, []string{"/tmp/p9ufs.sock"})
+	cfg, err := resolveListen(true, 0, []string{"/tmp/tether.sock"})
 	if err != nil {
 		t.Fatalf("resolveListen unix: unexpected err %v", err)
 	}
 	if cfg.network != "unix" {
 		t.Errorf("network = %q, want %q", cfg.network, "unix")
 	}
-	if cfg.address != "/tmp/p9ufs.sock" {
-		t.Errorf("address = %q, want %q", cfg.address, "/tmp/p9ufs.sock")
+	if cfg.address != "/tmp/tether.sock" {
+		t.Errorf("address = %q, want %q", cfg.address, "/tmp/tether.sock")
 	}
 }
 

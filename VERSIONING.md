@@ -24,7 +24,7 @@ green counting re-smoke.
 1. `main` must equal the reviewed SHA (no extra commits between verdict
    and push — the 1:1 rule).
 2. Tag `vX.Y.Z` on that SHA, push the tag.
-3. GitHub release with `p9ufs.exe` (windows/amd64, `-trimpath`,
+3. GitHub release with `tether.exe` (windows/amd64, `-trimpath`,
    built from the tag HEAD, product tree verified clean) plus
    `SHA256SUMS.txt`; read the hashes back before announcing.
 4. Announce URL+sha to Conduit for pinning (Conduit pins URL+sha,

@@ -39,8 +39,8 @@ func InfoToStat(fi os.FileInfo) *Stat_t {
 
 }
 
-// TODO: copied from pkg p9
-// we should probably migrate the OS methods from p9 into sys
+// TODO: copied from pkg tether
+// we should probably migrate the OS methods from tether into sys
 const (
 	FileModeMask        uint32 = 0170000
 	ModeSocket                 = 0140000

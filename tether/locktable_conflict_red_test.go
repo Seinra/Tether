@@ -2,7 +2,7 @@
 // Table-first POSIX advisory lock coherence: pure table matrix + server
 // conflict (T1 RED). Fails against today's no-coherence behavior.
 
-package p9_test
+package tether_test
 
 import (
 	"net"
@@ -10,38 +10,38 @@ import (
 
 	"github.com/Seinra/Tether/fsimpl/templatefs"
 	"github.com/Seinra/Tether/linux"
-	"github.com/Seinra/Tether/p9"
+	"github.com/Seinra/Tether/tether"
 )
 
 // coherenceFile fakes a backend with NO kernel coherence: Lock always OK.
 type coherenceFile struct {
 	templatefs.NoopFile
-	qid p9.QID
+	qid tether.QID
 }
 
-func (f *coherenceFile) Walk([]string) ([]p9.QID, p9.File, error) {
-	return []p9.QID{f.qid}, f, nil
+func (f *coherenceFile) Walk([]string) ([]tether.QID, tether.File, error) {
+	return []tether.QID{f.qid}, f, nil
 }
 
-func (f *coherenceFile) GetAttr(p9.AttrMask) (p9.QID, p9.AttrMask, p9.Attr, error) {
-	return f.qid, p9.AttrMask{Mode: true}, p9.Attr{Mode: p9.ModeRegular | 0o644}, nil
+func (f *coherenceFile) GetAttr(tether.AttrMask) (tether.QID, tether.AttrMask, tether.Attr, error) {
+	return f.qid, tether.AttrMask{Mode: true}, tether.Attr{Mode: tether.ModeRegular | 0o644}, nil
 }
 
-func (f *coherenceFile) Lock(int, p9.LockType, p9.LockFlags, uint64, uint64, string) (p9.LockStatus, error) {
-	return p9.LockStatusOK, nil
+func (f *coherenceFile) Lock(int, tether.LockType, tether.LockFlags, uint64, uint64, string) (tether.LockStatus, error) {
+	return tether.LockStatusOK, nil
 }
 
-type coherenceAttacher struct{ f p9.File }
+type coherenceAttacher struct{ f tether.File }
 
-func (a coherenceAttacher) Attach() (p9.File, error) { return a.f, nil }
+func (a coherenceAttacher) Attach() (tether.File, error) { return a.f, nil }
 
 // T1 RED: two clients, same file, overlapping write locks — second denied.
 func TestLockTableServerConflictRED(t *testing.T) {
-	root := &coherenceFile{qid: p9.QID{Type: p9.TypeRegular, Path: 0xC0FFEE}}
+	root := &coherenceFile{qid: tether.QID{Type: tether.TypeRegular, Path: 0xC0FFEE}}
 	srv, cliA := net.Pipe()
 	done := make(chan struct{})
 	go func() {
-		_ = p9.NewServer(coherenceAttacher{root}).Handle(srv, srv)
+		_ = tether.NewServer(coherenceAttacher{root}).Handle(srv, srv)
 		close(done)
 	}()
 	defer func() {
@@ -49,7 +49,7 @@ func TestLockTableServerConflictRED(t *testing.T) {
 		<-done
 	}()
 
-	clientA, err := p9.NewClient(cliA)
+	clientA, err := tether.NewClient(cliA)
 	if err != nil {
 		t.Fatalf("NewClient A: %v", err)
 	}
@@ -59,8 +59,8 @@ func TestLockTableServerConflictRED(t *testing.T) {
 	}
 	defer fileA.Close()
 
-	status, err := fileA.Lock(100, p9.WriteLock, 0, 10, 20, "client-a")
-	if err != nil || status != p9.LockStatusOK {
+	status, err := fileA.Lock(100, tether.WriteLock, 0, 10, 20, "client-a")
+	if err != nil || status != tether.LockStatusOK {
 		t.Fatalf("first lock: got %v, %v; want OK, nil", status, err)
 	}
 
@@ -73,8 +73,8 @@ func TestLockTableServerConflictRED(t *testing.T) {
 	}
 	defer fileB.Close()
 
-	statusB, errB := fileB.Lock(200, p9.WriteLock, 0, 15, 10, "client-b")
-	if errB == nil && statusB == p9.LockStatusOK {
+	statusB, errB := fileB.Lock(200, tether.WriteLock, 0, 15, 10, "client-b")
+	if errB == nil && statusB == tether.LockStatusOK {
 		t.Fatalf("RED: conflicting second lock granted (status=%v, err=%v); table must deny", statusB, errB)
 	}
 }
@@ -83,35 +83,35 @@ func TestLockTableServerConflictRED(t *testing.T) {
 // table-first rollback path at the handler layer.
 type denyFile struct {
 	templatefs.NoopFile
-	qid      p9.QID
+	qid      tether.QID
 	failNext bool
 }
 
-func (f *denyFile) Walk([]string) ([]p9.QID, p9.File, error) {
-	return []p9.QID{f.qid}, f, nil
+func (f *denyFile) Walk([]string) ([]tether.QID, tether.File, error) {
+	return []tether.QID{f.qid}, f, nil
 }
 
-func (f *denyFile) GetAttr(p9.AttrMask) (p9.QID, p9.AttrMask, p9.Attr, error) {
-	return f.qid, p9.AttrMask{Mode: true}, p9.Attr{Mode: p9.ModeRegular | 0o644}, nil
+func (f *denyFile) GetAttr(tether.AttrMask) (tether.QID, tether.AttrMask, tether.Attr, error) {
+	return f.qid, tether.AttrMask{Mode: true}, tether.Attr{Mode: tether.ModeRegular | 0o644}, nil
 }
 
-func (f *denyFile) Lock(int, p9.LockType, p9.LockFlags, uint64, uint64, string) (p9.LockStatus, error) {
+func (f *denyFile) Lock(int, tether.LockType, tether.LockFlags, uint64, uint64, string) (tether.LockStatus, error) {
 	if f.failNext {
 		f.failNext = false
-		return p9.LockStatusError, linux.EIO
+		return tether.LockStatusError, linux.EIO
 	}
-	return p9.LockStatusOK, nil
+	return tether.LockStatusOK, nil
 }
 
 // F1 (R3-rollback-overunlock): a failed covered Read adds nothing, so the
 // handler must not roll back; the pre-existing covering Write stays intact
 // and a later overlapping rival stays Blocked.
 func TestLockTableIdempotentCoverSurvivesBackendError(t *testing.T) {
-	root := &denyFile{qid: p9.QID{Type: p9.TypeRegular, Path: 0xF1C0}}
+	root := &denyFile{qid: tether.QID{Type: tether.TypeRegular, Path: 0xF1C0}}
 	srv, cli := net.Pipe()
 	done := make(chan struct{})
 	go func() {
-		_ = p9.NewServer(coherenceAttacher{root}).Handle(srv, srv)
+		_ = tether.NewServer(coherenceAttacher{root}).Handle(srv, srv)
 		close(done)
 	}()
 	defer func() {
@@ -119,7 +119,7 @@ func TestLockTableIdempotentCoverSurvivesBackendError(t *testing.T) {
 		<-done
 	}()
 
-	client, err := p9.NewClient(cli)
+	client, err := tether.NewClient(cli)
 	if err != nil {
 		t.Fatalf("NewClient: %v", err)
 	}
@@ -129,12 +129,12 @@ func TestLockTableIdempotentCoverSurvivesBackendError(t *testing.T) {
 	}
 	defer file.Close()
 
-	if st, err := file.Lock(100, p9.WriteLock, 0, 10, 20, "owner"); err != nil || st != p9.LockStatusOK {
+	if st, err := file.Lock(100, tether.WriteLock, 0, 10, 20, "owner"); err != nil || st != tether.LockStatusOK {
 		t.Fatalf("covering Write: got (%v,%v), want (OK,nil)", st, err)
 	}
 	// Covered Read is idempotent (adds nothing); the backend denies it.
 	root.failNext = true
-	if _, err := file.Lock(100, p9.ReadLock, 0, 15, 5, "owner"); err == nil {
+	if _, err := file.Lock(100, tether.ReadLock, 0, 15, 5, "owner"); err == nil {
 		t.Fatalf("covered Read vs denying backend: got nil error, want backend failure")
 	}
 	// Covering Write must be intact: overlapping rival stays Blocked.
@@ -143,7 +143,7 @@ func TestLockTableIdempotentCoverSurvivesBackendError(t *testing.T) {
 		t.Fatalf("Walk rival: %v", err)
 	}
 	defer rival.Close()
-	if st, err := rival.Lock(200, p9.WriteLock, 0, 15, 5, "rival"); err != nil || st != p9.LockStatusBlocked {
+	if st, err := rival.Lock(200, tether.WriteLock, 0, 15, 5, "rival"); err != nil || st != tether.LockStatusBlocked {
 		t.Fatalf("rival after failed cover: got (%v,%v), want (Blocked,nil)", st, err)
 	}
 }

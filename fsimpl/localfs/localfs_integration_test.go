@@ -14,7 +14,7 @@ import (
 	"time"
 
 	"github.com/Seinra/Tether/fsimpl/test/vmdriver"
-	"github.com/Seinra/Tether/p9"
+	"github.com/Seinra/Tether/tether"
 	"github.com/hugelgupf/vmtest/govmtest"
 	"github.com/hugelgupf/vmtest/qemu"
 	"github.com/u-root/mkuimage/uimage"
@@ -30,7 +30,7 @@ func TestIntegration(t *testing.T) {
 
 	// Run the server.
 	tempDir := t.TempDir()
-	s := p9.NewServer(Attacher(tempDir), p9.WithServerLogger(ulogtest.Logger{TB: t}))
+	s := tether.NewServer(Attacher(tempDir), tether.WithServerLogger(ulogtest.Logger{TB: t}))
 
 	dd, err := exec.LookPath("dd")
 	if err != nil {
@@ -84,7 +84,7 @@ func TestBenchmark(t *testing.T) {
 	serverPort := serverSocket.Addr().(*net.TCPAddr).Port
 
 	// Run the server. No logger -- slows down the benchmark.
-	s := p9.NewServer(Attacher(tempDir)) //, p9.WithServerLogger(ulogtest.Logger{TB: t}))
+	s := tether.NewServer(Attacher(tempDir)) //, tether.WithServerLogger(ulogtest.Logger{TB: t}))
 
 	// Run the read-write tests from fsimpl/test/rwvm.
 	govmtest.Run(t, "localfs-benchmark",

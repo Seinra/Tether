@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Package test implements p9.File acceptance tests.
+// Package test implements tether.File acceptance tests.
 package test
 
 import (
@@ -21,15 +21,15 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Seinra/Tether/p9"
+	"github.com/Seinra/Tether/tether"
 	"github.com/u-root/uio/uio"
 	"golang.org/x/exp/slices"
 )
 
-// TestFile tests attach for all expected p9.Attacher and p9.File behaviors.
+// TestFile tests attach for all expected tether.Attacher and tether.File behaviors.
 //
 // TestFile expects attach to attach to an empty, writable directory.
-func TestFile(t *testing.T, attach p9.Attacher) {
+func TestFile(t *testing.T, attach tether.Attacher) {
 	root, err := attach.Attach()
 	if err != nil {
 		t.Fatalf("Failed to attach to %v: %v", attach, err)
@@ -42,8 +42,8 @@ func TestFile(t *testing.T, attach p9.Attacher) {
 
 type file struct {
 	content string
-	attr    p9.Attr
-	mask    p9.AttrMask
+	attr    tether.Attr
+	mask    tether.AttrMask
 }
 
 type dir struct {
@@ -65,7 +65,7 @@ func WithDir(path string, members ...string) Expect {
 	}
 }
 
-func WithFile(path string, content string, attr p9.Attr, mask p9.AttrMask) Expect {
+func WithFile(path string, content string, attr tether.Attr, mask tether.AttrMask) Expect {
 	return func(e *expect) {
 		e.files[path] = file{
 			content: content,
@@ -75,7 +75,7 @@ func WithFile(path string, content string, attr p9.Attr, mask p9.AttrMask) Expec
 	}
 }
 
-func WithSymlink(path string, target string, attr p9.Attr, mask p9.AttrMask) Expect {
+func WithSymlink(path string, target string, attr tether.Attr, mask tether.AttrMask) Expect {
 	return func(e *expect) {
 		e.files[path] = file{
 			content: target,
@@ -85,9 +85,9 @@ func WithSymlink(path string, target string, attr p9.Attr, mask p9.AttrMask) Exp
 	}
 }
 
-// TestReadOnlyFS tests attach for all expected p9.Attacher and p9.File
+// TestReadOnlyFS tests attach for all expected tether.Attacher and tether.File
 // behaviors on read-only file systems.
-func TestReadOnlyFS(t *testing.T, attach p9.Attacher, expectations ...Expect) {
+func TestReadOnlyFS(t *testing.T, attach tether.Attacher, expectations ...Expect) {
 	root, err := attach.Attach()
 	if err != nil {
 		t.Fatalf("Failed to attach to %v: %v", attach, err)
@@ -111,7 +111,7 @@ func TestReadOnlyFS(t *testing.T, attach p9.Attacher, expectations ...Expect) {
 	}
 }
 
-func testDirContents(t *testing.T, root p9.File, path string, d dir) {
+func testDirContents(t *testing.T, root tether.File, path string, d dir) {
 	var dest []string
 	if len(path) > 0 {
 		dest = strings.Split(path, "/")
@@ -121,7 +121,7 @@ func testDirContents(t *testing.T, root p9.File, path string, d dir) {
 		t.Fatalf("Walk(%s) failed: %s", path, err)
 	}
 
-	_, _, attr, err := f.GetAttr(p9.AttrMask{Mode: true})
+	_, _, attr, err := f.GetAttr(tether.AttrMask{Mode: true})
 	if err != nil {
 		t.Fatalf("GetAttr = %v", err)
 	}
@@ -129,11 +129,11 @@ func testDirContents(t *testing.T, root p9.File, path string, d dir) {
 		t.Fatalf("GetAttr mode = %v, wanted directory", attr.Mode)
 	}
 
-	if _, _, err := f.Open(p9.ReadOnly); err != nil {
+	if _, _, err := f.Open(tether.ReadOnly); err != nil {
 		t.Fatalf("Open = %v", err)
 	}
 
-	var dirents []p9.Dirent
+	var dirents []tether.Dirent
 	offset := uint64(0)
 	for {
 		d, err := f.Readdir(offset, 1000)
@@ -173,7 +173,7 @@ func testDirContents(t *testing.T, root p9.File, path string, d dir) {
 	}
 }
 
-func testIsFile(t *testing.T, root p9.File, path string, file file) {
+func testIsFile(t *testing.T, root tether.File, path string, file file) {
 	_, f, err := root.Walk(strings.Split(path, "/"))
 	if err != nil {
 		t.Fatalf("Walk(%s) failed: %s", path, err)
@@ -189,7 +189,7 @@ func testIsFile(t *testing.T, root p9.File, path string, file file) {
 
 	switch {
 	case file.attr.Mode.IsRegular():
-		if _, _, err := f.Open(p9.ReadOnly); err != nil {
+		if _, _, err := f.Open(tether.ReadOnly); err != nil {
 			t.Fatalf("Open = %v, want nil", err)
 		}
 
@@ -218,18 +218,18 @@ func testIsFile(t *testing.T, root p9.File, path string, file file) {
 	}
 }
 
-func testCreate(t *testing.T, root p9.File) {
+func testCreate(t *testing.T, root tether.File) {
 	_, f1, err := root.Walk(nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	_, _, _, err = f1.Create("file2", p9.ReadWrite, 0777, p9.NoUID, p9.NoGID)
+	_, _, _, err = f1.Create("file2", tether.ReadWrite, 0777, tether.NoUID, tether.NoGID)
 	if err != nil {
 		t.Errorf("Create(file2) = %v, want nil", err)
 	}
 
-	_, _, _, err = f1.Create("file2", p9.ReadWrite, 0777, p9.NoUID, p9.NoGID)
+	_, _, _, err = f1.Create("file2", tether.ReadWrite, 0777, tether.NoUID, tether.NoGID)
 	if err == nil {
 		t.Errorf("Create(file2) (2nd time) = %v, want EEXIST", err)
 	}
@@ -244,12 +244,12 @@ func testCreate(t *testing.T, root p9.File) {
 	}
 }
 
-func readdir(dir p9.File) (p9.Dirents, error) {
+func readdir(dir tether.File) (tether.Dirents, error) {
 	_, dirCopy, err := dir.Walk(nil)
 	if err != nil {
 		return nil, fmt.Errorf("dir(%v).Walk() = %v, want nil (dir should be able to walk to itself)", dir, err)
 	}
-	_, _, err = dirCopy.Open(p9.ReadOnly)
+	_, _, err = dirCopy.Open(tether.ReadOnly)
 	if err != nil {
 		return nil, fmt.Errorf("dir(%v).Open(ReadOnly) = %v, want nil (directory must be open-able to readdir)", dir, err)
 	}
@@ -260,7 +260,7 @@ func readdir(dir p9.File) (p9.Dirents, error) {
 	return dirents, nil
 }
 
-func testWalkSelf(t *testing.T, root p9.File) {
+func testWalkSelf(t *testing.T, root tether.File) {
 	for _, names := range [][]string{nil, {}} {
 		t.Run(fmt.Sprintf("self-%#v", names), func(t *testing.T) {
 			_, got, err := root.Walk(names)
@@ -272,7 +272,7 @@ func testWalkSelf(t *testing.T, root p9.File) {
 	}
 }
 
-func testReaddirWalk(t *testing.T, root p9.File) {
+func testReaddirWalk(t *testing.T, root tether.File) {
 	dirents, err := readdir(root)
 	if err != nil {
 		t.Fatal(err)
@@ -287,7 +287,7 @@ func testReaddirWalk(t *testing.T, root p9.File) {
 			if len(qids) != 1 {
 				t.Errorf("Walk(%v, %s) = %d QIDs, want 1", root, dirent.Name, len(qids))
 			}
-			qid, _, _, err := got.GetAttr(p9.AttrMaskAll)
+			qid, _, _, err := got.GetAttr(tether.AttrMaskAll)
 			if err != nil {
 				t.Errorf("GetAttr(%v) = %v, want nil", got, err)
 			}
@@ -298,12 +298,12 @@ func testReaddirWalk(t *testing.T, root p9.File) {
 	}
 }
 
-func testSameFile(t *testing.T, f1, f2 p9.File) {
-	f1QID, _, f1Attr, err := f1.GetAttr(p9.AttrMaskAll)
+func testSameFile(t *testing.T, f1, f2 tether.File) {
+	f1QID, _, f1Attr, err := f1.GetAttr(tether.AttrMaskAll)
 	if err != nil {
 		t.Errorf("Attr(%v) = %v, want nil", f1, err)
 	}
-	f2QID, _, f2Attr, err := f2.GetAttr(p9.AttrMaskAll)
+	f2QID, _, f2Attr, err := f2.GetAttr(tether.AttrMaskAll)
 	if err != nil {
 		t.Errorf("Attr(%v) = %v, want nil", f2, err)
 	}
@@ -316,7 +316,7 @@ func testSameFile(t *testing.T, f1, f2 p9.File) {
 	}
 }
 
-func TestReadWriteFS(t *testing.T, attach p9.Attacher) {
+func TestReadWriteFS(t *testing.T, attach tether.Attacher) {
 	root, err := attach.Attach()
 	if err != nil {
 		t.Fatalf("Failed to attach to %v: %v", attach, err)
@@ -325,7 +325,7 @@ func TestReadWriteFS(t *testing.T, attach p9.Attacher) {
 
 	// Create a dummy file to unlink
 	const dummyFileName = "dummy_file.txt"
-	f, _, _, err := root.Create(dummyFileName, p9.ReadWrite, 0666, p9.NoUID, p9.NoGID)
+	f, _, _, err := root.Create(dummyFileName, tether.ReadWrite, 0666, tether.NoUID, tether.NoGID)
 	if err != nil {
 		t.Fatalf("Create failed: %v", err)
 	}

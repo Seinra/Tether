@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-package p9
+package tether
 
 import (
 	"context"
@@ -190,7 +190,7 @@ func (t *tremove) handle(cs *connState) message {
 	// ref.parent does not change out from underneath us.
 	//
 	// This is why Tremove is a bad idea, and clients should generally use
-	// Tunlinkat. All p9 clients will use Tunlinkat.
+	// Tunlinkat. All tether clients will use Tunlinkat.
 	err := ref.safelyGlobal(func() error {
 		// Is this a root? Can't remove that.
 		if ref.hasParent() {

@@ -16,7 +16,7 @@ import (
 	"github.com/Seinra/Tether/fsimpl/staticfs"
 	"github.com/Seinra/Tether/fsimpl/test/rovmtests"
 	"github.com/Seinra/Tether/fsimpl/test/vmdriver"
-	"github.com/Seinra/Tether/p9"
+	"github.com/Seinra/Tether/tether"
 	"github.com/hugelgupf/vmtest/govmtest"
 	"github.com/hugelgupf/vmtest/qemu"
 	"github.com/u-root/mkuimage/uimage"
@@ -67,7 +67,7 @@ func TestLinuxClient(t *testing.T) {
 	}
 
 	// Run the server.
-	s := p9.NewServer(attacher, p9.WithServerLogger(ulogtest.Logger{TB: t}))
+	s := tether.NewServer(attacher, tether.WithServerLogger(ulogtest.Logger{TB: t}))
 
 	// Run the read tests from fsimpl/test/rovmtests.
 	govmtest.Run(t, "composefs",

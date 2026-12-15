@@ -12,11 +12,11 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Binary p9ufs provides a local 9P2000.L server for the p9 package.
+// Binary tether provides a local 9P2000.L server for the tether package.
 //
 // To use, first start the server:
 //
-//	p9ufs 127.0.0.1:3333
+//	tether 127.0.0.1:3333
 //
 // Then, connect using the Linux 9P filesystem:
 //
@@ -31,7 +31,7 @@ import (
 	"os"
 
 	"github.com/Seinra/Tether/fsimpl/localfs"
-	"github.com/Seinra/Tether/p9"
+	"github.com/Seinra/Tether/tether"
 	"github.com/u-root/uio/ulog"
 )
 
@@ -44,7 +44,7 @@ var (
 
 // Prints custom help to document bind address/port and vsock usage.
 func Usage() {
-	fmt.Print("p9ufs - local 9P2000.L server in userspace\n\n")
+	fmt.Print("tether - local 9P2000.L server in userspace\n\n")
 	fmt.Printf("usage: %s [options] <bind-addr:port>\n", os.Args[0])
 	fmt.Printf("   or: %s -vsock <port>\n\noptions:\n", os.Args[0])
 	// print options to stdout
@@ -57,7 +57,7 @@ func main() {
 	// - disable flag usage to avoid printing it after errors
 	flag.Usage = func() {}
 	// - return errors to handle them manually
-	flag.CommandLine.Init("p9ufs", flag.ContinueOnError)
+	flag.CommandLine.Init("tether", flag.ContinueOnError)
 	err := flag.CommandLine.Parse(os.Args[1:])
 	if err != nil {
 		// error is already printed to stderr at this point
@@ -91,15 +91,15 @@ func main() {
 		os.Exit(2)
 	}
 
-	var opts []p9.ServerOpt
+	var opts []tether.ServerOpt
 	if *verbose {
-		opts = append(opts, p9.WithServerLogger(ulog.Log))
+		opts = append(opts, tether.WithServerLogger(ulog.Log))
 	}
 	// Run the server.
 	// Best-effort close of pooled exec-mode sidecar DBs on graceful return.
 	// Gneiss is crash-safe by design (no recovery needed), and there is no
 	// signal handler in this binary — a killed process simply skips this.
 	defer func() { _ = localfs.CloseModeStores() }()
-	srv := p9.NewServer(localfs.Attacher(*root), opts...)
+	srv := tether.NewServer(localfs.Attacher(*root), opts...)
 	srv.Serve(serverSocket)
 }

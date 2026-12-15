@@ -32,10 +32,10 @@ import (
 
 	"github.com/Seinra/Tether/fsimpl/localfs"
 	"github.com/Seinra/Tether/linux"
-	"github.com/Seinra/Tether/p9"
+	"github.com/Seinra/Tether/tether"
 )
 
-// stressConfig tunes the rename workload. Zero msize means the p9 default.
+// stressConfig tunes the rename workload. Zero msize means the tether default.
 type stressConfig struct {
 	workers      int
 	duration     time.Duration
@@ -99,7 +99,7 @@ func recordStressError(mu *sync.Mutex, errs *[]string, capN int, format string, 
 func runRenameWorkload(t *testing.T, l net.Listener, dir string, dialFn func() (net.Conn, error), cfg stressConfig) {
 	t.Helper()
 
-	srv := p9.NewServer(localfs.Attacher(dir))
+	srv := tether.NewServer(localfs.Attacher(dir))
 	serveErr := make(chan error, 1)
 	go func() { serveErr <- srv.Serve(l) }()
 	defer func() { _ = l.Close() }()
@@ -113,19 +113,19 @@ func runRenameWorkload(t *testing.T, l net.Listener, dir string, dialFn func() (
 	var renameENOENT atomic.Int64
 	var readbackMismatch atomic.Int64
 
-	newClient := func(conn net.Conn) (*p9.Client, error) {
+	newClient := func(conn net.Conn) (*tether.Client, error) {
 		if cfg.msize != 0 {
-			return p9.NewClient(conn, p9.WithMessageSize(cfg.msize))
+			return tether.NewClient(conn, tether.WithMessageSize(cfg.msize))
 		}
-		return p9.NewClient(conn)
+		return tether.NewClient(conn)
 	}
 
 	// Shared-client mode multiplexes every worker over one conn, stressing
 	// tag interleave on a single stream; otherwise each worker dials its own.
-	var sharedCli *p9.Client
+	var sharedCli *tether.Client
 	var sharedOnce sync.Once
 	var sharedErr error
-	sharedDial := func() (*p9.Client, net.Conn, error) {
+	sharedDial := func() (*tether.Client, net.Conn, error) {
 		conn, err := dialFn()
 		if err != nil {
 			return nil, nil, err
@@ -152,7 +152,7 @@ func runRenameWorkload(t *testing.T, l net.Listener, dir string, dialFn func() (
 		wg.Add(1)
 		go func(w int) {
 			defer wg.Done()
-			var cli *p9.Client
+			var cli *tether.Client
 			if cfg.sharedClient {
 				cli = sharedCli
 			} else {
@@ -187,7 +187,7 @@ func runRenameWorkload(t *testing.T, l net.Listener, dir string, dialFn func() (
 					recordStressError(&mu, &opErrs, 10, "worker %d iter %d: attach mk: %v", w, k, err)
 					continue
 				}
-				f, _, _, err := mk.Create(tmpName, p9.ReadWrite, 0o644, p9.NoUID, p9.NoGID)
+				f, _, _, err := mk.Create(tmpName, tether.ReadWrite, 0o644, tether.NoUID, tether.NoGID)
 				if err != nil {
 					recordStressError(&mu, &opErrs, 10, "worker %d iter %d: create %s: %v", w, k, tmpName, err)
 					// f never existed here, so mk is still alive: release it.
@@ -222,7 +222,7 @@ func runRenameWorkload(t *testing.T, l net.Listener, dir string, dialFn func() (
 					recordStressError(&mu, &opErrs, 10, "worker %d iter %d: walk %s: %v", w, k, finalName, err)
 					continue
 				}
-				if _, _, err := back.Open(p9.ReadOnly); err != nil {
+				if _, _, err := back.Open(tether.ReadOnly); err != nil {
 					recordStressError(&mu, &opErrs, 10, "worker %d iter %d: open %s: %v", w, k, finalName, err)
 					_ = back.Close()
 					continue

@@ -15,11 +15,11 @@ import (
 	"runtime"
 	"testing"
 
-	"github.com/Seinra/Tether/p9"
+	"github.com/Seinra/Tether/tether"
 )
 
 // walkToFile attaches to shareDir and walks to one entry.
-func walkToFile(testingT *testing.T, shareDir string, name string) (p9.File, p9.File) {
+func walkToFile(testingT *testing.T, shareDir string, name string) (tether.File, tether.File) {
 	testingT.Helper()
 	root, attachErr := Attacher(shareDir).Attach()
 	if attachErr != nil {
@@ -34,9 +34,9 @@ func walkToFile(testingT *testing.T, shareDir string, name string) (p9.File, p9.
 }
 
 // getExecutable reports whether GetAttr advertises any exec bit.
-func getExecutable(testingT *testing.T, file p9.File) bool {
+func getExecutable(testingT *testing.T, file tether.File) bool {
 	testingT.Helper()
-	_, _, attr, attrErr := file.GetAttr(p9.AttrMask{Mode: true})
+	_, _, attr, attrErr := file.GetAttr(tether.AttrMask{Mode: true})
 	if attrErr != nil {
 		testingT.Fatal(attrErr)
 	}
@@ -44,11 +44,11 @@ func getExecutable(testingT *testing.T, file p9.File) bool {
 }
 
 // setPermissions persists one permission set through the 9P surface.
-func setPermissions(testingT *testing.T, file p9.File, permissions p9.FileMode) {
+func setPermissions(testingT *testing.T, file tether.File, permissions tether.FileMode) {
 	testingT.Helper()
 	setErr := file.SetAttr(
-		p9.SetAttrMask{Permissions: true},
-		p9.SetAttr{Permissions: permissions},
+		tether.SetAttrMask{Permissions: true},
+		tether.SetAttr{Permissions: permissions},
 	)
 	if setErr != nil {
 		testingT.Fatalf("SetAttr(Permissions=%#o) = %v, want nil", uint32(permissions), setErr)
@@ -213,7 +213,7 @@ func TestExecModePersistsAcrossRename(t *testing.T) {
 	defer file.Close()
 
 	setPermissions(t, file, 0644)
-	beforeQID, _, _, attrErr := file.GetAttr(p9.AttrMask{Mode: true})
+	beforeQID, _, _, attrErr := file.GetAttr(tether.AttrMask{Mode: true})
 	if attrErr != nil {
 		t.Fatal(attrErr)
 	}
@@ -229,7 +229,7 @@ func TestExecModePersistsAcrossRename(t *testing.T) {
 	if getExecutable(t, moved) {
 		t.Error("GetAttr after rename of a -x file = exec, want non-exec (bit must travel with the file)")
 	}
-	afterQID, _, _, attrErr := moved.GetAttr(p9.AttrMask{Mode: true})
+	afterQID, _, _, attrErr := moved.GetAttr(tether.AttrMask{Mode: true})
 	if attrErr != nil {
 		t.Fatal(attrErr)
 	}
@@ -271,10 +271,10 @@ func TestTetherHiddenFromWalk(t *testing.T) {
 		t.Fatal(freshAttachErr)
 	}
 	defer freshRoot.Close()
-	if _, _, _, createErr := freshRoot.Create(tetherDirName, p9.ReadWrite, 0644, p9.NoUID, p9.NoGID); createErr == nil {
+	if _, _, _, createErr := freshRoot.Create(tetherDirName, tether.ReadWrite, 0644, tether.NoUID, tether.NoGID); createErr == nil {
 		t.Errorf("Create(%q) on an empty share = nil, want error (reserved name)", tetherDirName)
 	}
-	if _, mkdirErr := freshRoot.Mkdir(tetherDirName, 0755, p9.NoUID, p9.NoGID); mkdirErr == nil {
+	if _, mkdirErr := freshRoot.Mkdir(tetherDirName, 0755, tether.NoUID, tether.NoGID); mkdirErr == nil {
 		t.Errorf("Mkdir(%q) on an empty share = nil, want error (reserved name)", tetherDirName)
 	}
 	// The denial is name-based, not existence-based: the host dir is there.
@@ -305,7 +305,7 @@ func TestTetherHiddenFromReaddir(t *testing.T) {
 		t.Fatal(attachErr)
 	}
 	defer root.Close()
-	if _, _, openErr := root.Open(p9.ReadOnly); openErr != nil {
+	if _, _, openErr := root.Open(tether.ReadOnly); openErr != nil {
 		t.Fatal(openErr)
 	}
 
@@ -411,7 +411,7 @@ func TestUnlinkDropsSidecarEntry(t *testing.T) {
 	if absErr != nil {
 		t.Fatal(absErr)
 	}
-	checkFreshDefault := func(testingT *testing.T, file p9.File, name string) {
+	checkFreshDefault := func(testingT *testing.T, file tether.File, name string) {
 		testingT.Helper()
 		gotExec := getExecutable(testingT, file)
 		if runtime.GOOS == "windows" {
@@ -508,7 +508,7 @@ func TestReadPathCreatesNoStoreDir(t *testing.T) {
 	root, file := walkToFile(t, shareDir, "tool")
 	defer root.Close()
 	defer file.Close()
-	if _, _, _, attrErr := file.GetAttr(p9.AttrMask{Mode: true}); attrErr != nil {
+	if _, _, _, attrErr := file.GetAttr(tether.AttrMask{Mode: true}); attrErr != nil {
 		t.Fatal(attrErr)
 	}
 	if _, statErr := os.Stat(filepath.Join(shareDir, tetherDirName)); !os.IsNotExist(statErr) {

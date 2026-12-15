@@ -2,7 +2,7 @@
 // Use of this source code is governed by a BSD-style
 // license that can be found in the LICENSE file.
 
-package p9_test
+package tether_test
 
 // Rename (and Link) through a 9P server must survive lock-tracked fids:
 // every walked fid is wrapped server-side (handlers.go: wrapForLocks), so
@@ -17,18 +17,18 @@ import (
 	"testing"
 
 	"github.com/Seinra/Tether/fsimpl/localfs"
-	"github.com/Seinra/Tether/p9"
+	"github.com/Seinra/Tether/tether"
 )
 
-func serveLocalWire(t *testing.T, dir string) (p9.File, func()) {
+func serveLocalWire(t *testing.T, dir string) (tether.File, func()) {
 	t.Helper()
 	srv, cli := net.Pipe()
 	done := make(chan struct{})
 	go func() {
-		_ = p9.NewServer(localfs.Attacher(dir)).Handle(srv, srv)
+		_ = tether.NewServer(localfs.Attacher(dir)).Handle(srv, srv)
 		close(done)
 	}()
-	client, err := p9.NewClient(cli)
+	client, err := tether.NewClient(cli)
 	if err != nil {
 		t.Fatalf("NewClient: %v", err)
 	}

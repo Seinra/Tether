@@ -1,6 +1,6 @@
 //go:build linux
 
-package p9
+package tether
 
 import (
 	"testing"

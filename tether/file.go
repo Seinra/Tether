@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-package p9
+package tether
 
 import (
 	"context"
@@ -67,7 +67,7 @@ type File interface {
 	// WalkGetAttr walks to the next file and returns its maximal set of
 	// attributes.
 	//
-	// Server-side p9.Files may return linux.ENOSYS to indicate that Walk
+	// Server-side tether.Files may return linux.ENOSYS to indicate that Walk
 	// and GetAttr should be used separately to satisfy this request.
 	//
 	// On the server, WalkGetAttr has a read concurrency guarantee.
@@ -257,7 +257,7 @@ type File interface {
 	// Renamed is called when this node is renamed.
 	//
 	// This may not fail. The file will hold a reference to its parent
-	// within the p9 package, and is therefore safe to use for the lifetime
+	// within the tether package, and is therefore safe to use for the lifetime
 	// of this File (until Close is called).
 	//
 	// This method should not be called by clients, who should use the

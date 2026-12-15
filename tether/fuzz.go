@@ -1,6 +1,6 @@
 //go:build gofuzz
 
-package p9
+package tether
 
 import (
 	"bytes"

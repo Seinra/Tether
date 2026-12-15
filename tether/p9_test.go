@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-package p9
+package tether
 
 import (
 	"os"
@@ -153,19 +153,19 @@ func TestOSModeConverters(t *testing.T) {
 		os.ModeNamedPipe,
 	} {
 		if mb := ModeFromOS(m).OSMode(); mb != m {
-			t.Errorf("Converting %o to p9.FileMode gives %o and is converted back as %o", m, ModeFromOS(m), mb)
+			t.Errorf("Converting %o to tether.FileMode gives %o and is converted back as %o", m, ModeFromOS(m), mb)
 		}
 	}
 
-	// Modes that will be converted to a regular file since p9 cannot
+	// Modes that will be converted to a regular file since tether cannot
 	// express these.
 	for _, m := range []os.FileMode{
 		os.ModeAppend,
 		os.ModeExclusive,
 		os.ModeTemporary,
 	} {
-		if p9Mode := ModeFromOS(m); p9Mode != ModeRegular {
-			t.Errorf("Converting %o to p9.FileMode should have given ModeRegular, but yielded %o", m, p9Mode)
+		if tetherMode := ModeFromOS(m); tetherMode != ModeRegular {
+			t.Errorf("Converting %o to tether.FileMode should have given ModeRegular, but yielded %o", m, tetherMode)
 		}
 	}
 }

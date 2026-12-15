@@ -18,7 +18,7 @@ import (
 	"testing"
 
 	"github.com/Seinra/Tether/fsimpl/test"
-	"github.com/Seinra/Tether/p9"
+	"github.com/Seinra/Tether/tether"
 )
 
 func TestReadOnlyFS(t *testing.T) {
@@ -39,16 +39,16 @@ func TestFilesMatch(t *testing.T) {
 	}
 
 	test.TestReadOnlyFS(t, attacher,
-		test.WithFile("foo.txt", "barbarbar", p9.Attr{
-			Mode:      p9.ModeRegular | 0666,
+		test.WithFile("foo.txt", "barbarbar", tether.Attr{
+			Mode:      tether.ModeRegular | 0666,
 			Size:      9,
 			BlockSize: 4096,
-		}, p9.AttrMaskAll),
-		test.WithFile("baz.txt", "barbarbarbar", p9.Attr{
-			Mode:      p9.ModeRegular | 0666,
+		}, tether.AttrMaskAll),
+		test.WithFile("baz.txt", "barbarbarbar", tether.Attr{
+			Mode:      tether.ModeRegular | 0666,
 			Size:      12,
 			BlockSize: 4096,
-		}, p9.AttrMaskAll),
+		}, tether.AttrMaskAll),
 		test.WithDir("", "foo.txt", "baz.txt"),
 	)
 }

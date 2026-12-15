@@ -1,4 +1,4 @@
-name: p9
+name: tether
 
 on:
   push:

@@ -8,7 +8,7 @@ import (
 	"runtime"
 	"testing"
 
-	"github.com/Seinra/Tether/p9"
+	"github.com/Seinra/Tether/tether"
 	"golang.org/x/sys/unix"
 )
 
@@ -111,26 +111,26 @@ func TestLock(t *testing.T) {
 	defer f.Close()
 
 	// Locking before Open returns EBADF.
-	if status, err := f.Lock(os.Getpid(), p9.WriteLock, 0, 0, 4, "test"); err == nil || status != p9.LockStatusError {
+	if status, err := f.Lock(os.Getpid(), tether.WriteLock, 0, 0, 4, "test"); err == nil || status != tether.LockStatusError {
 		t.Fatalf("Lock before Open = (%v, %v), want (LockStatusError, EBADF)", status, err)
 	}
 
-	if _, _, err := f.Open(p9.ReadWrite); err != nil {
+	if _, _, err := f.Open(tether.ReadWrite); err != nil {
 		t.Fatal(err)
 	}
-	if status, err := f.Lock(os.Getpid(), p9.ReadLock, p9.LockFlagsBlock, 0, 4, "test"); err != nil || status != p9.LockStatusOK {
+	if status, err := f.Lock(os.Getpid(), tether.ReadLock, tether.LockFlagsBlock, 0, 4, "test"); err != nil || status != tether.LockStatusOK {
 		t.Fatalf("Lock(ReadLock, Block) = (%v, %v), want (LockStatusOK, nil)", status, err)
 	}
-	if status, err := f.Lock(os.Getpid(), p9.WriteLock, 0, 0, 4, "test"); err != nil || status != p9.LockStatusOK {
+	if status, err := f.Lock(os.Getpid(), tether.WriteLock, 0, 0, 4, "test"); err != nil || status != tether.LockStatusOK {
 		t.Fatalf("Lock(WriteLock) = (%v, %v), want (LockStatusOK, nil)", status, err)
 	}
-	if status, err := f.Lock(os.Getpid(), p9.Unlock, 0, 0, 4, "test"); err != nil || status != p9.LockStatusOK {
+	if status, err := f.Lock(os.Getpid(), tether.Unlock, 0, 0, 4, "test"); err != nil || status != tether.LockStatusOK {
 		t.Fatalf("Lock(Unlock) = (%v, %v), want (LockStatusOK, nil)", status, err)
 	}
-	if status, err := f.Lock(os.Getpid(), p9.WriteLock, p9.LockFlagsReclaim, 0, 4, "test"); err == nil || status != p9.LockStatusError {
+	if status, err := f.Lock(os.Getpid(), tether.WriteLock, tether.LockFlagsReclaim, 0, 4, "test"); err == nil || status != tether.LockStatusError {
 		t.Fatalf("Lock(Reclaim) = (%v, %v), want error", status, err)
 	}
-	if status, err := f.Lock(os.Getpid(), p9.LockType(99), 0, 0, 4, "test"); err == nil || status != p9.LockStatusError {
+	if status, err := f.Lock(os.Getpid(), tether.LockType(99), 0, 0, 4, "test"); err == nil || status != tether.LockStatusError {
 		t.Fatalf("Lock(invalid type) = (%v, %v), want error", status, err)
 	}
 }

@@ -23,7 +23,7 @@ import (
 	"github.com/Seinra/Tether/fsimpl/readdir"
 	"github.com/Seinra/Tether/fsimpl/templatefs"
 	"github.com/Seinra/Tether/linux"
-	"github.com/Seinra/Tether/p9"
+	"github.com/Seinra/Tether/tether"
 	"golang.org/x/exp/maps"
 	"golang.org/x/exp/slices"
 )
@@ -45,7 +45,7 @@ func WithFile(name, content string) Option {
 		a.files[name] = f
 
 		// Precompute QID for Readdir.
-		qid, _, _, err := f.GetAttr(p9.AttrMask{Mode: true})
+		qid, _, _, err := f.GetAttr(tether.AttrMask{Mode: true})
 		if err != nil {
 			return err
 		}
@@ -58,10 +58,10 @@ func WithFile(name, content string) Option {
 // with opts.
 //
 // staticfs only supports one directory with regular files.
-func New(opts ...Option) (p9.Attacher, error) {
+func New(opts ...Option) (tether.Attacher, error) {
 	a := &attacher{
-		files: make(map[string]p9.File),
-		qids:  make(map[string]p9.QID),
+		files: make(map[string]tether.File),
+		qids:  make(map[string]tether.QID),
 		paths: &qids.PathGenerator{},
 	}
 	for _, o := range opts {
@@ -74,22 +74,22 @@ func New(opts ...Option) (p9.Attacher, error) {
 
 type attacher struct {
 	// files maps filenames to file contents.
-	files map[string]p9.File
-	qids  map[string]p9.QID
+	files map[string]tether.File
+	qids  map[string]tether.QID
 
 	paths *qids.PathGenerator
 }
 
-// Attach implements p9.Attacher.Attach.
-func (a *attacher) Attach() (p9.File, error) {
+// Attach implements tether.Attacher.Attach.
+func (a *attacher) Attach() (tether.File, error) {
 	return &dir{a: a}, nil
 }
 
 type statfs struct{}
 
-// StatFS implements p9.File.StatFS.
-func (statfs) StatFS() (p9.FSStat, error) {
-	return p9.FSStat{
+// StatFS implements tether.File.StatFS.
+func (statfs) StatFS() (tether.FSStat, error) {
+	return tether.FSStat{
 		Type:      0x01021997, /* V9FS_MAGIC */
 		BlockSize: 4096,       /* whatever */
 	}, nil
@@ -98,7 +98,7 @@ func (statfs) StatFS() (p9.FSStat, error) {
 // dir is the root directory.
 type dir struct {
 	statfs
-	p9.DefaultWalkGetAttr
+	tether.DefaultWalkGetAttr
 	templatefs.ReadOnlyDir
 	templatefs.NilCloser
 
@@ -107,21 +107,21 @@ type dir struct {
 
 var (
 	// PathGenerator leaves Path: 0 unused.
-	rootQID = p9.QID{Type: p9.TypeDir, Path: 0, Version: 0}
+	rootQID = tether.QID{Type: tether.TypeDir, Path: 0, Version: 0}
 )
 
-var _ p9.File = &dir{}
+var _ tether.File = &dir{}
 
-// Open implements p9.File.Open.
-func (d *dir) Open(mode p9.OpenFlags) (p9.QID, uint32, error) {
-	if mode.Mode() == p9.ReadOnly {
+// Open implements tether.File.Open.
+func (d *dir) Open(mode tether.OpenFlags) (tether.QID, uint32, error) {
+	if mode.Mode() == tether.ReadOnly {
 		return rootQID, 4096, nil
 	}
-	return p9.QID{}, 0, linux.EROFS
+	return tether.QID{}, 0, linux.EROFS
 }
 
-// Walk implements p9.File.Walk.
-func (d *dir) Walk(names []string) ([]p9.QID, p9.File, error) {
+// Walk implements tether.File.Walk.
+func (d *dir) Walk(names []string) ([]tether.QID, tether.File, error) {
 	switch len(names) {
 	case 0:
 		return nil, d, nil
@@ -131,36 +131,36 @@ func (d *dir) Walk(names []string) ([]p9.QID, p9.File, error) {
 		if !ok {
 			return nil, nil, linux.ENOENT
 		}
-		return []p9.QID{d.a.qids[names[0]]}, file, nil
+		return []tether.QID{d.a.qids[names[0]]}, file, nil
 
 	default:
 		return nil, nil, linux.ENOENT
 	}
 }
 
-// GetAttr implements p9.File.GetAttr.
-func (d *dir) GetAttr(req p9.AttrMask) (p9.QID, p9.AttrMask, p9.Attr, error) {
-	return rootQID, req, p9.Attr{
-		Mode:  p9.ModeDirectory | 0666,
+// GetAttr implements tether.File.GetAttr.
+func (d *dir) GetAttr(req tether.AttrMask) (tether.QID, tether.AttrMask, tether.Attr, error) {
+	return rootQID, req, tether.Attr{
+		Mode:  tether.ModeDirectory | 0666,
 		UID:   0,
 		GID:   0,
 		NLink: 2,
 	}, nil
 }
 
-// Readdir implements p9.File.Readdir.
-func (d *dir) Readdir(offset uint64, count uint32) (p9.Dirents, error) {
+// Readdir implements tether.File.Readdir.
+func (d *dir) Readdir(offset uint64, count uint32) (tether.Dirents, error) {
 	names := maps.Keys(d.a.files)
 	slices.Sort(names)
 	return readdir.Readdir(offset, count, names, d.a.qids)
 }
 
-// ReadOnlyFile returns a read-only p9.File using a QID with path 0.
-func ReadOnlyFile(content string) p9.File {
+// ReadOnlyFile returns a read-only tether.File using a QID with path 0.
+func ReadOnlyFile(content string) tether.File {
 	return &file{
 		Reader: strings.NewReader(content),
-		qid: p9.QID{
-			Type:    p9.TypeRegular,
+		qid: tether.QID{
+			Type:    tether.TypeRegular,
 			Version: 0,
 			Path:    0,
 		},
@@ -170,37 +170,37 @@ func ReadOnlyFile(content string) p9.File {
 // file is a read-only file.
 type file struct {
 	statfs
-	p9.DefaultWalkGetAttr
+	tether.DefaultWalkGetAttr
 	templatefs.ReadOnlyFile
 	templatefs.NilCloser
 
 	*strings.Reader
 
-	qid p9.QID
+	qid tether.QID
 }
 
-var _ p9.File = &file{}
+var _ tether.File = &file{}
 
-// Walk implements p9.File.Walk.
-func (f *file) Walk(names []string) ([]p9.QID, p9.File, error) {
+// Walk implements tether.File.Walk.
+func (f *file) Walk(names []string) ([]tether.QID, tether.File, error) {
 	if len(names) == 0 {
 		return nil, f, nil
 	}
 	return nil, nil, linux.ENOTDIR
 }
 
-// Open implements p9.File.Open.
-func (f *file) Open(mode p9.OpenFlags) (p9.QID, uint32, error) {
-	if mode.Mode() == p9.ReadOnly {
+// Open implements tether.File.Open.
+func (f *file) Open(mode tether.OpenFlags) (tether.QID, uint32, error) {
+	if mode.Mode() == tether.ReadOnly {
 		return f.qid, 4096, nil
 	}
-	return p9.QID{}, 0, linux.EROFS
+	return tether.QID{}, 0, linux.EROFS
 }
 
-// GetAttr implements p9.File.GetAttr.
-func (f *file) GetAttr(req p9.AttrMask) (p9.QID, p9.AttrMask, p9.Attr, error) {
-	return f.qid, req, p9.Attr{
-		Mode:      p9.ModeRegular | 0666,
+// GetAttr implements tether.File.GetAttr.
+func (f *file) GetAttr(req tether.AttrMask) (tether.QID, tether.AttrMask, tether.Attr, error) {
+	return f.qid, req, tether.Attr{
+		Mode:      tether.ModeRegular | 0666,
 		UID:       0,
 		GID:       0,
 		NLink:     0,

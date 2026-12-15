@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-package p9
+package tether
 
 import (
 	"context"
@@ -520,7 +520,7 @@ func (cs *connState) handleRequest() bool {
 	if errSocket, ok := err.(ConnError); ok {
 		if errSocket.error != io.EOF {
 			// Connection problem; stop serving.
-			cs.server.log.Printf("p9.recv: %v", errSocket.error)
+			cs.server.log.Printf("tether.recv: %v", errSocket.error)
 		}
 		cs.recvShutdown = true
 		// End the requests that wait, such as for a lock: stop waits for
@@ -560,7 +560,7 @@ func (cs *connState) handleRequest() bool {
 		err := send(cs.server.log, cs.r, tag, newErr(err))
 		cs.sendMu.Unlock()
 		if err != nil {
-			cs.server.log.Printf("p9.send: %v", err)
+			cs.server.log.Printf("tether.send: %v", err)
 		}
 		return true
 	}
@@ -585,7 +585,7 @@ func (cs *connState) handleRequest() bool {
 	err = send(cs.server.log, cs.r, tag, r)
 	cs.sendMu.Unlock()
 	if err != nil {
-		cs.server.log.Printf("p9.send: %v", err)
+		cs.server.log.Printf("tether.send: %v", err)
 	}
 
 	msgDotLRegistry.put(m)

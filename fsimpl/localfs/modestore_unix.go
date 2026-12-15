@@ -14,7 +14,7 @@ import (
 	"os"
 	"syscall"
 
-	"github.com/Seinra/Tether/p9"
+	"github.com/Seinra/Tether/tether"
 )
 
 // errUnsupportedStat guards fileIdentityKey against non-stat_t Sys values.
@@ -45,6 +45,6 @@ func heuristicExec(_ string, _ os.FileInfo) bool {
 
 // defaultExecMode keeps the base mode: unix InfoToStat already reports the
 // true permission bits.
-func defaultExecMode(mode p9.FileMode) p9.FileMode {
+func defaultExecMode(mode tether.FileMode) tether.FileMode {
 	return mode
 }

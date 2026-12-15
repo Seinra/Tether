@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-package p9
+package tether
 
 // S1+S2 regression tests, ported from upstream hugelgupf/p9 PR #120
 // (flush ordering) and PR #121 (lock wait with flush/conn-end), adapted to

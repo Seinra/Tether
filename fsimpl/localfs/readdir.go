@@ -4,11 +4,11 @@ import (
 	"os"
 	"path"
 
-	"github.com/Seinra/Tether/p9"
+	"github.com/Seinra/Tether/tether"
 )
 
-// Readdir implements p9.File.Readdir.
-func (l *Local) Readdir(offset uint64, count uint32) (p9.Dirents, error) {
+// Readdir implements tether.File.Readdir.
+func (l *Local) Readdir(offset uint64, count uint32) (tether.Dirents, error) {
 	fi, err := os.ReadDir(l.path)
 	if err != nil {
 		return nil, err
@@ -16,7 +16,7 @@ func (l *Local) Readdir(offset uint64, count uint32) (p9.Dirents, error) {
 	if offset >= uint64(len(fi)) {
 		return nil, nil
 	}
-	var dirents p9.Dirents
+	var dirents tether.Dirents
 	for i := int(offset); i < len(fi) && uint64(len(dirents)) < uint64(count); i++ {
 		if isReservedStoreName(fi[i].Name()) {
 			continue
@@ -26,7 +26,7 @@ func (l *Local) Readdir(offset uint64, count uint32) (p9.Dirents, error) {
 		if err != nil {
 			continue
 		}
-		dirents = append(dirents, p9.Dirent{
+		dirents = append(dirents, tether.Dirent{
 			QID:    qid,
 			Type:   qid.Type,
 			Name:   fi[i].Name(),

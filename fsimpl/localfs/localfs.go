@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Package localfs exposes the host's local file system as a p9.File.
+// Package localfs exposes the host's local file system as a tether.File.
 package localfs
 
 import (
@@ -24,7 +24,7 @@ import (
 	"github.com/Seinra/Tether/fsimpl/templatefs"
 	"github.com/Seinra/Tether/internal"
 	"github.com/Seinra/Tether/linux"
-	"github.com/Seinra/Tether/p9"
+	"github.com/Seinra/Tether/tether"
 )
 
 type attacher struct {
@@ -32,24 +32,24 @@ type attacher struct {
 }
 
 var (
-	_ p9.Attacher = &attacher{}
+	_ tether.Attacher = &attacher{}
 )
 
 // RootAttacher attaches at the host file system's root.
-func RootAttacher() p9.Attacher {
+func RootAttacher() tether.Attacher {
 	return &attacher{root: "/"}
 }
 
 // Attacher returns an attacher that exposes files under root.
-func Attacher(root string) p9.Attacher {
+func Attacher(root string) tether.Attacher {
 	if len(root) == 0 {
 		root = "/"
 	}
 	return &attacher{root: root}
 }
 
-// Attach implements p9.Attacher.Attach.
-func (a *attacher) Attach() (p9.File, error) {
+// Attach implements tether.Attacher.Attach.
+func (a *attacher) Attach() (tether.File, error) {
 	umask(0)
 	// Absolute share root scopes the exec-bit sidecar DB
 	// (<root>/.tether/execmodes.db) and travels with every Local.
@@ -60,9 +60,9 @@ func (a *attacher) Attach() (p9.File, error) {
 	return &Local{path: a.root, shareRoot: shareRoot}, nil
 }
 
-// Local is a p9.File.
+// Local is a tether.File.
 type Local struct {
-	p9.DefaultWalkGetAttr
+	tether.DefaultWalkGetAttr
 	templatefs.NoopFile
 
 	path string
@@ -70,17 +70,17 @@ type Local struct {
 	// every derived Local. It scopes the exec-bit sidecar store.
 	shareRoot string
 	file      *os.File
-	mode      p9.OpenFlags
+	mode      tether.OpenFlags
 }
 
 var (
-	_ p9.File = &Local{}
+	_ tether.File = &Local{}
 )
 
 // info constructs a QID for this file.
-func (l *Local) info() (p9.QID, os.FileInfo, error) {
+func (l *Local) info() (tether.QID, os.FileInfo, error) {
 	var (
-		qid p9.QID
+		qid tether.QID
 		fi  os.FileInfo
 		err error
 	)
@@ -96,7 +96,7 @@ func (l *Local) info() (p9.QID, os.FileInfo, error) {
 	}
 
 	// Construct the QID type.
-	qid.Type = p9.ModeFromOS(fi.Mode()).QIDType()
+	qid.Type = tether.ModeFromOS(fi.Mode()).QIDType()
 
 	// Save the path from the Ino.
 	ninePath, err := localToQid(l.path, fi)
@@ -109,9 +109,9 @@ func (l *Local) info() (p9.QID, os.FileInfo, error) {
 	return qid, fi, nil
 }
 
-// Walk implements p9.File.Walk.
-func (l *Local) Walk(names []string) ([]p9.QID, p9.File, error) {
-	var qids []p9.QID
+// Walk implements tether.File.Walk.
+func (l *Local) Walk(names []string) ([]tether.QID, tether.File, error) {
+	var qids []tether.QID
 	last := &Local{path: l.path, shareRoot: l.shareRoot}
 
 	// A walk with no names is a copy of self.
@@ -137,31 +137,31 @@ func (l *Local) Walk(names []string) ([]p9.QID, p9.File, error) {
 	return qids, last, nil
 }
 
-// FSync implements p9.File.FSync.
+// FSync implements tether.File.FSync.
 func (l *Local) FSync() error {
 	return l.file.Sync()
 }
 
-// GetAttr implements p9.File.GetAttr.
+// GetAttr implements tether.File.GetAttr.
 //
 // Not fully implemented.
-func (l *Local) GetAttr(req p9.AttrMask) (p9.QID, p9.AttrMask, p9.Attr, error) {
+func (l *Local) GetAttr(req tether.AttrMask) (tether.QID, tether.AttrMask, tether.Attr, error) {
 	qid, fi, err := l.info()
 	if err != nil {
-		return qid, p9.AttrMask{}, p9.Attr{}, err
+		return qid, tether.AttrMask{}, tether.Attr{}, err
 	}
 
 	stat := internal.InfoToStat(fi)
 	// Exec-bit sidecar read path (S3): the stored bit wins, else the
 	// PATHEXT/shebang heuristic, else the #123 defaults. Unix is
 	// unaffected (real exec bits, heuristic abstains, default is base).
-	mode := overlayExecBits(p9.FileMode(stat.Mode), l.shareRoot, l.path, fi)
-	attr := &p9.Attr{
+	mode := overlayExecBits(tether.FileMode(stat.Mode), l.shareRoot, l.path, fi)
+	attr := &tether.Attr{
 		Mode:             mode,
-		UID:              p9.UID(stat.Uid),
-		GID:              p9.GID(stat.Gid),
-		NLink:            p9.NLink(stat.Nlink),
-		RDev:             p9.Dev(stat.Rdev),
+		UID:              tether.UID(stat.Uid),
+		GID:              tether.GID(stat.Gid),
+		NLink:            tether.NLink(stat.Nlink),
+		RDev:             tether.Dev(stat.Rdev),
 		Size:             uint64(stat.Size),
 		BlockSize:        uint64(stat.Blksize),
 		Blocks:           uint64(stat.Blocks),
@@ -175,7 +175,7 @@ func (l *Local) GetAttr(req p9.AttrMask) (p9.QID, p9.AttrMask, p9.Attr, error) {
 	return qid, req, *attr, nil
 }
 
-// Close implements p9.File.Close.
+// Close implements tether.File.Close.
 func (l *Local) Close() error {
 	if l.file != nil {
 		// We don't set l.file = nil, as Close is called by servers
@@ -186,12 +186,12 @@ func (l *Local) Close() error {
 	return nil
 }
 
-// Open implements p9.File.Open.
+// Open implements tether.File.Open.
 //
 // Data-open share set (T1): READ|WRITE|DELETE via openLocalFile — see
 // rename_windows.go (Windows) / rename_unix.go (passthrough) for the
 // per-site flag sets.
-func (l *Local) Open(mode p9.OpenFlags) (p9.QID, uint32, error) {
+func (l *Local) Open(mode tether.OpenFlags) (tether.QID, uint32, error) {
 	qid, _, err := l.info()
 	if err != nil {
 		return qid, 0, err
@@ -210,17 +210,17 @@ func (l *Local) Open(mode p9.OpenFlags) (p9.QID, uint32, error) {
 	return qid, 0, nil
 }
 
-// ReadAt implements p9.File.ReadAt.
+// ReadAt implements tether.File.ReadAt.
 func (l *Local) ReadAt(p []byte, offset int64) (int, error) {
 	return l.file.ReadAt(p, offset)
 }
 
-// Lock implements p9.File.Lock.
-func (l *Local) Lock(pid int, locktype p9.LockType, flags p9.LockFlags, start, length uint64, client string) (p9.LockStatus, error) {
+// Lock implements tether.File.Lock.
+func (l *Local) Lock(pid int, locktype tether.LockType, flags tether.LockFlags, start, length uint64, client string) (tether.LockStatus, error) {
 	return l.lock(pid, locktype, flags, start, length, client)
 }
 
-// WriteAt implements p9.File.WriteAt.
+// WriteAt implements tether.File.WriteAt.
 func (l *Local) WriteAt(p []byte, offset int64) (int, error) {
 	// Go's (*os.File).WriteAt unconditionally returns an unexported error
 	// when the file was opened with os.O_APPEND.
@@ -230,80 +230,80 @@ func (l *Local) WriteAt(p []byte, offset int64) (int, error) {
 	return l.file.WriteAt(p, offset)
 }
 
-// Create implements p9.File.Create.
+// Create implements tether.File.Create.
 //
 // Data-open share set (T1): READ|WRITE|DELETE via openLocalFile — see
 // rename_windows.go (Windows) / rename_unix.go (passthrough).
-func (l *Local) Create(name string, mode p9.OpenFlags, permissions p9.FileMode, _ p9.UID, _ p9.GID) (p9.File, p9.QID, uint32, error) {
+func (l *Local) Create(name string, mode tether.OpenFlags, permissions tether.FileMode, _ tether.UID, _ tether.GID) (tether.File, tether.QID, uint32, error) {
 	// The sidecar dir name is reserved: creating it would collide with
 	// (and break) the exec-bit store for this share.
 	if isReservedStoreName(name) {
-		return nil, p9.QID{}, 0, linux.EPERM
+		return nil, tether.QID{}, 0, linux.EPERM
 	}
 	newName := path.Join(l.path, name)
 	// Windows gain FILE_SHARE_DELETE here (Go's os.OpenFile only shares
 	// READ|WRITE); Linux stays os.OpenFile byte-identical.
 	f, err := openLocalFile(newName, int(mode)|os.O_CREATE|os.O_EXCL, os.FileMode(permissions))
 	if err != nil {
-		return nil, p9.QID{}, 0, err
+		return nil, tether.QID{}, 0, err
 	}
 
 	l2 := &Local{path: newName, shareRoot: l.shareRoot, file: f, mode: mode}
 	qid, _, err := l2.info()
 	if err != nil {
 		l2.Close()
-		return nil, p9.QID{}, 0, err
+		return nil, tether.QID{}, 0, err
 	}
 	return l2, qid, 0, nil
 }
 
-// Mkdir implements p9.File.Mkdir.
+// Mkdir implements tether.File.Mkdir.
 //
 // Not properly implemented.
-func (l *Local) Mkdir(name string, permissions p9.FileMode, _ p9.UID, _ p9.GID) (p9.QID, error) {
+func (l *Local) Mkdir(name string, permissions tether.FileMode, _ tether.UID, _ tether.GID) (tether.QID, error) {
 	// Reserved like Create above: the store dir must never be shadowed.
 	if isReservedStoreName(name) {
-		return p9.QID{}, linux.EPERM
+		return tether.QID{}, linux.EPERM
 	}
 	if err := os.Mkdir(path.Join(l.path, name), os.FileMode(permissions)); err != nil {
-		return p9.QID{}, err
+		return tether.QID{}, err
 	}
 
 	// Blank QID.
-	return p9.QID{}, nil
+	return tether.QID{}, nil
 }
 
-// Symlink implements p9.File.Symlink.
+// Symlink implements tether.File.Symlink.
 //
 // Not properly implemented.
-func (l *Local) Symlink(oldname string, newname string, _ p9.UID, _ p9.GID) (p9.QID, error) {
+func (l *Local) Symlink(oldname string, newname string, _ tether.UID, _ tether.GID) (tether.QID, error) {
 	if err := os.Symlink(oldname, path.Join(l.path, newname)); err != nil {
-		return p9.QID{}, err
+		return tether.QID{}, err
 	}
 
 	// Blank QID.
-	return p9.QID{}, nil
+	return tether.QID{}, nil
 }
 
-// Link implements p9.File.Link.
+// Link implements tether.File.Link.
 //
 // Not properly implemented.
-func (l *Local) Link(target p9.File, newname string) error {
-	tl, ok := p9.UnwrapFile(target).(*Local)
+func (l *Local) Link(target tether.File, newname string) error {
+	tl, ok := tether.UnwrapFile(target).(*Local)
 	if !ok || tl == nil {
 		return linux.EINVAL
 	}
 	return os.Link(tl.path, path.Join(l.path, newname))
 }
 
-// RenameAt implements p9.File.RenameAt.
+// RenameAt implements tether.File.RenameAt.
 //
 // Windows: POSIX rename by handle (SetFileInformationByHandle +
 // replace-existing, same volume) with os.Rename fallback for
 // out-of-volume moves (T2; see rename_windows.go). Linux stays os.Rename
 // byte-identical (see rename_unix.go).
-func (l *Local) RenameAt(oldName string, newDir p9.File, newName string) error {
-	nl, ok := p9.UnwrapFile(newDir).(*Local)
+func (l *Local) RenameAt(oldName string, newDir tether.File, newName string) error {
+	nl, ok := tether.UnwrapFile(newDir).(*Local)
 	if !ok || nl == nil {
 		return linux.EINVAL
 	}
@@ -313,28 +313,28 @@ func (l *Local) RenameAt(oldName string, newDir p9.File, newName string) error {
 	return renameFile(oldPath, newPath)
 }
 
-// Readlink implements p9.File.Readlink.
+// Readlink implements tether.File.Readlink.
 //
 // Not properly implemented.
 func (l *Local) Readlink() (string, error) {
 	return os.Readlink(l.path)
 }
 
-// Renamed implements p9.File.Renamed.
+// Renamed implements tether.File.Renamed.
 //
 // A notification with no error channel: a foreign parent is ignored
 // (path kept) instead of crashing the server.
-func (l *Local) Renamed(parent p9.File, newName string) {
-	if pl, ok := p9.UnwrapFile(parent).(*Local); ok && pl != nil {
+func (l *Local) Renamed(parent tether.File, newName string) {
+	if pl, ok := tether.UnwrapFile(parent).(*Local); ok && pl != nil {
 		l.path = path.Join(pl.path, newName)
 	}
 }
 
-// SetAttr implements p9.File.SetAttr.
-func (l *Local) SetAttr(valid p9.SetAttrMask, attr p9.SetAttr) error {
+// SetAttr implements tether.File.SetAttr.
+func (l *Local) SetAttr(valid tether.SetAttrMask, attr tether.SetAttr) error {
 	// CTime cannot be set, but Linux sends it along with other fields --
 	// e.g. when truncate(2) is called -- so accept and ignore it.
-	supported := p9.SetAttrMask{
+	supported := tether.SetAttrMask{
 		Permissions:        true,
 		UID:                true,
 		GID:                true,
@@ -408,7 +408,7 @@ func (l *Local) SetAttr(valid p9.SetAttrMask, attr p9.SetAttr) error {
 	return nil
 }
 
-// Remove implements p9.File.Remove.
+// Remove implements tether.File.Remove.
 func (l *Local) Remove() error {
 	// GC ordering (F1): capture the sidecar identity BEFORE the host
 	// unlink. A capture failure is fail-closed — surface it, keep the
@@ -425,7 +425,7 @@ func (l *Local) Remove() error {
 	return nil
 }
 
-// UnlinkAt implements p9.File.UnlinkAt
+// UnlinkAt implements tether.File.UnlinkAt
 func (l *Local) UnlinkAt(name string, flags uint32) error {
 	// Construct the full path
 	fullPath := filepath.Join(l.path, name)

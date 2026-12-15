@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-package p9
+package tether
 
 // S3 regression tests, ported from upstream hugelgupf/p9 PR #141
 // (client count bound). Import path adapted to Tether; bodies mirror the
@@ -33,7 +33,7 @@ import (
 // len(Data)+extra. A negative extra is the short read or write a server is
 // allowed to give.
 //
-// It is hand-rolled rather than built on p9.NewServer because the real server
+// It is hand-rolled rather than built on tether.NewServer because the real server
 // never produces these replies, so it cannot produce the reply under test.
 func countLyingServer(t *testing.T, conn net.Conn, extra int) {
 	t.Helper()

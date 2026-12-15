@@ -12,8 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Package composefs provides a way to compose p9 files and file systems into
-// one p9 file server.
+// Package composefs provides a way to compose tether files and file systems into
+// one tether file server.
 package composefs
 
 import (
@@ -26,7 +26,7 @@ import (
 	"github.com/Seinra/Tether/fsimpl/readdir"
 	"github.com/Seinra/Tether/fsimpl/templatefs"
 	"github.com/Seinra/Tether/linux"
-	"github.com/Seinra/Tether/p9"
+	"github.com/Seinra/Tether/tether"
 	"golang.org/x/exp/maps"
 	"golang.org/x/exp/slices"
 )
@@ -38,13 +38,13 @@ var (
 
 type Opt func(fs *FS) error
 
-// FS is a p9.Attacher.
+// FS is a tether.Attacher.
 type FS struct {
-	mounts map[string]p9.File
+	mounts map[string]tether.File
 	qids   *qids.PathGenerator
 }
 
-func WithMount(dir string, attacher p9.Attacher) Opt {
+func WithMount(dir string, attacher tether.Attacher) Opt {
 	return func(fs *FS) error {
 		if strings.Contains(dir, string(filepath.Separator)) {
 			return fmt.Errorf("%w: directories are not supported: %s", ErrFlatHierarchy, dir)
@@ -74,7 +74,7 @@ func WithDir(dir string, mounts ...Opt) Opt {
 	}
 }
 
-func WithFile(file string, f p9.File) Opt {
+func WithFile(file string, f tether.File) Opt {
 	return func(fs *FS) error {
 		if strings.Contains(file, "/") {
 			return fmt.Errorf("%w: directories are not supported: %s", ErrFlatHierarchy, file)
@@ -90,7 +90,7 @@ func WithFile(file string, f p9.File) Opt {
 
 func New(mounts ...Opt) (*FS, error) {
 	fs := &FS{
-		mounts: make(map[string]p9.File),
+		mounts: make(map[string]tether.File),
 		qids:   &qids.PathGenerator{},
 	}
 	for _, m := range mounts {
@@ -102,30 +102,30 @@ func New(mounts ...Opt) (*FS, error) {
 }
 
 type root struct {
-	p9.DefaultWalkGetAttr
+	tether.DefaultWalkGetAttr
 	templatefs.ReadOnlyDir
 	templatefs.NilCloser
 
 	fs *FS
 }
 
-// Attach implements p9.Attacher.Attach.
-func (fs *FS) Attach() (p9.File, error) {
+// Attach implements tether.Attacher.Attach.
+func (fs *FS) Attach() (tether.File, error) {
 	return &root{fs: fs}, nil
 }
 
 var (
-	_ p9.File     = &root{}
-	_ p9.Attacher = &FS{}
+	_ tether.File     = &root{}
+	_ tether.Attacher = &FS{}
 )
 
 var (
 	// PathGenerator leaves Path: 0 unused.
-	rootQID = p9.QID{Type: p9.TypeDir, Path: 0, Version: 0}
+	rootQID = tether.QID{Type: tether.TypeDir, Path: 0, Version: 0}
 )
 
-// Walk implements p9.File.Walk.
-func (r *root) Walk(names []string) ([]p9.QID, p9.File, error) {
+// Walk implements tether.File.Walk.
+func (r *root) Walk(names []string) ([]tether.QID, tether.File, error) {
 	if len(names) == 0 {
 		return nil, &root{fs: r.fs}, nil
 	}
@@ -135,7 +135,7 @@ func (r *root) Walk(names []string) ([]p9.QID, p9.File, error) {
 		return nil, nil, linux.ENOENT
 	}
 
-	// Even if len(names) == 1, get a cloned p9.File. Never return the
+	// Even if len(names) == 1, get a cloned tether.File. Never return the
 	// original root File from r.fs.mounts, because if the caller
 	// Clunks/Closes it, it may become unusable for walks (e.g. because
 	// Close closes the underlying os.File object, or whatever).
@@ -147,49 +147,49 @@ func (r *root) Walk(names []string) ([]p9.QID, p9.File, error) {
 	// Clones may omit the QID. Since this is not actually a clone from the
 	// caller's perspective, get the QID.
 	if len(names) == 1 && len(qids) == 0 {
-		qid, _, _, err := file.GetAttr(p9.AttrMask{Mode: true})
+		qid, _, _, err := file.GetAttr(tether.AttrMask{Mode: true})
 		if err != nil {
 			return nil, nil, err
 		}
-		qids = []p9.QID{qid}
+		qids = []tether.QID{qid}
 	}
 	return qids, file, nil
 }
 
-// Open implements p9.File.Open.
-func (r *root) Open(mode p9.OpenFlags) (p9.QID, uint32, error) {
-	if mode.Mode() != p9.ReadOnly {
-		return p9.QID{}, 0, linux.EACCES
+// Open implements tether.File.Open.
+func (r *root) Open(mode tether.OpenFlags) (tether.QID, uint32, error) {
+	if mode.Mode() != tether.ReadOnly {
+		return tether.QID{}, 0, linux.EACCES
 	}
-	return p9.QID{}, 0, nil
+	return tether.QID{}, 0, nil
 }
 
-// Readdir implements p9.File.Readdir.
-func (r *root) Readdir(offset uint64, count uint32) (p9.Dirents, error) {
+// Readdir implements tether.File.Readdir.
+func (r *root) Readdir(offset uint64, count uint32) (tether.Dirents, error) {
 	names := maps.Keys(r.fs.mounts)
 	slices.Sort(names)
 
-	qids := make(map[string]p9.QID)
+	qids := make(map[string]tether.QID)
 	for _, name := range names {
-		qid, _, _, err := r.fs.mounts[name].GetAttr(p9.AttrMask{Mode: true})
+		qid, _, _, err := r.fs.mounts[name].GetAttr(tether.AttrMask{Mode: true})
 		if err != nil {
-			return p9.Dirents{}, err
+			return tether.Dirents{}, err
 		}
 		qids[name] = qid
 	}
 	return readdir.Readdir(offset, count, names, qids)
 }
 
-// StatFS implements p9.File.StatFS.
-func (*root) StatFS() (p9.FSStat, error) {
-	return p9.FSStat{}, linux.ENOSYS
+// StatFS implements tether.File.StatFS.
+func (*root) StatFS() (tether.FSStat, error) {
+	return tether.FSStat{}, linux.ENOSYS
 }
 
-// GetAttr implements p9.File.GetAttr.
-func (r *root) GetAttr(req p9.AttrMask) (p9.QID, p9.AttrMask, p9.Attr, error) {
-	attr := p9.Attr{
-		Mode:      p9.FileMode(0777) | p9.ModeDirectory,
-		NLink:     p9.NLink(1 + len(r.fs.mounts)),
+// GetAttr implements tether.File.GetAttr.
+func (r *root) GetAttr(req tether.AttrMask) (tether.QID, tether.AttrMask, tether.Attr, error) {
+	attr := tether.Attr{
+		Mode:      tether.FileMode(0777) | tether.ModeDirectory,
+		NLink:     tether.NLink(1 + len(r.fs.mounts)),
 		BlockSize: uint64(4096),
 	}
 	return rootQID, req, attr, nil

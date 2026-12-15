@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-package p9
+package tether
 
 import (
 	"errors"
@@ -70,17 +70,17 @@ type clientFile struct {
 	closed uint32
 }
 
-// SetXattr implements p9.File.SetXattr.
+// SetXattr implements tether.File.SetXattr.
 func (c *clientFile) SetXattr(attr string, data []byte, flags XattrFlags) error {
 	return linux.ENOSYS
 }
 
-// RemoveXattr implements p9.File.RemoveXattr.
+// RemoveXattr implements tether.File.RemoveXattr.
 func (c *clientFile) RemoveXattr(attr string) error {
 	return linux.ENOSYS
 }
 
-// GetXattr implements p9.File.GetXattr.
+// GetXattr implements tether.File.GetXattr.
 //
 // It walks to the named attribute (Txattrwalk), reads its value from the
 // resulting fid, and clunks it. A missing attribute surfaces the server's
@@ -93,7 +93,7 @@ func (c *clientFile) GetXattr(attr string) ([]byte, error) {
 	return buf, nil
 }
 
-// ListXattrs implements p9.File.ListXattrs.
+// ListXattrs implements tether.File.ListXattrs.
 //
 // An empty attribute name lists every attribute (Txattrwalk), returning the
 // NUL-separated, NUL-terminated name list, which is split into names.
@@ -361,7 +361,7 @@ func (c *clientFile) Open(flags OpenFlags) (QID, uint32, error) {
 // chunk applies fn to p in chunkSize-sized chunks until fn returns a partial result, p is
 // exhausted, or an error is encountered (which may be io.EOF).
 func chunk(chunkSize uint32, fn func([]byte, int64) (int, error), p []byte, offset int64) (int, error) {
-	// Some p9.Clients depend on executing fn on zero-byte buffers. Handle this
+	// Some tether.Clients depend on executing fn on zero-byte buffers. Handle this
 	// as a special case (normally it is fine to short-circuit and return (0, nil)).
 	if len(p) == 0 {
 		return fn(p, offset)
@@ -436,7 +436,7 @@ func (c *clientFile) readAt(p []byte, offset int64) (int, error) {
 		copy(p, rread.Data)
 	}
 
-	// io.EOF is not an error that a p9 server can return. Use POSIX semantics to
+	// io.EOF is not an error that a tether server can return. Use POSIX semantics to
 	// return io.EOF manually: zero bytes were returned and a non-zero buffer was used.
 	if len(rread.Data) == 0 && len(p) > 0 {
 		return 0, io.EOF

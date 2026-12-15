@@ -2,7 +2,7 @@
 // Use of this source code is governed by a BSD-style
 // license that can be found in the LICENSE file.
 
-package p9
+package tether
 
 import (
 	"errors"
@@ -17,7 +17,7 @@ import (
 // Txattrwalk, then reports size for the attribute however large the caller
 // asked.
 //
-// It is hand-rolled rather than built on p9.NewServer because the real server
+// It is hand-rolled rather than built on tether.NewServer because the real server
 // enforces maximumLength on this very field, so it cannot produce the reply
 // under test. That is the point: the client must not trust a peer to have
 // checked.

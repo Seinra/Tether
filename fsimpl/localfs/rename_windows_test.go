@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/Seinra/Tether/p9"
+	"github.com/Seinra/Tether/tether"
 )
 
 // Windows share pin: a handle opened through 9P must carry
@@ -31,7 +31,7 @@ func TestOpenHandleShareDeletePin(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer f.Close()
-	if _, _, err := f.Open(p9.ReadOnly); err != nil {
+	if _, _, err := f.Open(tether.ReadOnly); err != nil {
 		t.Fatal(err)
 	}
 

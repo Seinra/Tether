@@ -11,7 +11,7 @@ import (
 
 	winio "github.com/Microsoft/go-winio"
 	"github.com/Seinra/Tether/fsimpl/localfs"
-	"github.com/Seinra/Tether/p9"
+	"github.com/Seinra/Tether/tether"
 	"golang.org/x/sys/windows"
 )
 
@@ -132,7 +132,7 @@ func TestVsockEndToEnd(t *testing.T) {
 	defer func() { _ = l.Close() }()
 
 	dir := t.TempDir()
-	srv := p9.NewServer(localfs.Attacher(dir))
+	srv := tether.NewServer(localfs.Attacher(dir))
 	go func() { _ = srv.Serve(l) }()
 
 	conn, err := vsockDial(port)
@@ -142,7 +142,7 @@ func TestVsockEndToEnd(t *testing.T) {
 	defer func() { _ = conn.Close() }()
 
 	// NewClient performs the Tversion exchange.
-	cli, err := p9.NewClient(conn)
+	cli, err := tether.NewClient(conn)
 	if err != nil {
 		t.Fatalf("NewClient (Tversion): %v", err)
 	}
@@ -164,7 +164,7 @@ func TestVsockEndToEnd(t *testing.T) {
 		newName = "e2e-after.txt"
 		content = "vsock e2e payload"
 	)
-	f, _, _, err := mk.Create(oldName, p9.ReadWrite, 0o644, p9.NoUID, p9.NoGID)
+	f, _, _, err := mk.Create(oldName, tether.ReadWrite, 0o644, tether.NoUID, tether.NoGID)
 	if err != nil {
 		t.Fatalf("Create: %v", err)
 	}
@@ -183,7 +183,7 @@ func TestVsockEndToEnd(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Walk renamed: %v", err)
 	}
-	if _, _, err := back.Open(p9.ReadOnly); err != nil {
+	if _, _, err := back.Open(tether.ReadOnly); err != nil {
 		t.Fatalf("Open renamed: %v", err)
 	}
 	buf := make([]byte, len(content))

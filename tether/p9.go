@@ -12,12 +12,12 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Package p9 is a 9P2000.L implementation.
+// Package tether is a 9P2000.L implementation.
 //
 // Servers implement Attacher and File interfaces.
 //
 // Clients can use Client.
-package p9
+package tether
 
 import (
 	"fmt"
@@ -61,7 +61,7 @@ func (o OpenFlags) Mode() OpenFlags {
 	return o & OpenFlagsModeMask
 }
 
-// OSFlags converts a p9.OpenFlags to an int compatible with open(2).
+// OSFlags converts a tether.OpenFlags to an int compatible with open(2).
 func (o OpenFlags) OSFlags() int {
 	return int(o & OpenFlagsModeMask)
 }
@@ -161,7 +161,7 @@ const (
 )
 
 // QIDType is the most significant byte of the FileMode word, to be used as the
-// Type field of p9.QID.
+// Type field of tether.QID.
 func (m FileMode) QIDType() QIDType {
 	switch {
 	case m.IsDir():
@@ -272,7 +272,7 @@ func ModeFromOS(mode os.FileMode) FileMode {
 	return m
 }
 
-// OSMode converts a p9.FileMode to an os.FileMode.
+// OSMode converts a tether.FileMode to an os.FileMode.
 func (m FileMode) OSMode() os.FileMode {
 	var osMode os.FileMode
 	// Only the rwx bits map directly; setuid/setgid/sticky live in different
@@ -926,7 +926,7 @@ func StatToAttr(s *internal.Stat_t, req AttrMask) (Attr, AttrMask) {
 		GID: NoGID,
 	}
 	if req.Mode {
-		// p9.FileMode corresponds to Linux mode_t.
+		// tether.FileMode corresponds to Linux mode_t.
 		attr.Mode = FileMode(s.Mode)
 	}
 	if req.NLink {

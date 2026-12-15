@@ -10,15 +10,15 @@ supports Windows, BSD, and Linux on most Go-available architectures.
 
 ### Server Example
 
-For how to start a server given a `p9.Attacher` implementation, see
-[cmd/p9ufs](cmd/p9ufs/p9ufs.go).
+For how to start a server given a `tether.Attacher` implementation, see
+[cmd/tether](cmd/tether/tether.go).
 
-For how to implement a `p9.Attacher` and `p9.File`, see as an example
+For how to implement a `tether.Attacher` and `tether.File`, see as an example
 [staticfs](fsimpl/staticfs/staticfs.go), a simple static file system.
-Boilerplate templates for `p9.File` implementations are in
+Boilerplate templates for `tether.File` implementations are in
 [templatefs](fsimpl/templatefs/).
 
-A test suite for server-side `p9.Attacher` and `p9.File` implementations is
+A test suite for server-side `tether.Attacher` and `tether.File` implementations is
 being built at [fsimpl/test](fsimpl/test/filetest.go).
 
 ### Client Example
@@ -28,7 +28,7 @@ import (
     "log"
     "net"
 
-    "github.com/Seinra/Tether/p9"
+    "github.com/Seinra/Tether/tether"
 )
 
 func main() {
@@ -38,19 +38,19 @@ func main() {
   }
 
   // conn can be any net.Conn.
-  client, err := p9.NewClient(conn)
+  client, err := tether.NewClient(conn)
   if err != nil {
     log.Fatal(err)
   }
 
-  // root will be a p9.File and supports all those operations.
+  // root will be a tether.File and supports all those operations.
   root, err := client.Attach("/")
   if err != nil {
     log.Fatal(err)
   }
 
   // For example:
-  _, _, attrs, err := root.GetAttr(p9.AttrMaskAll)
+  _, _, attrs, err := root.GetAttr(tether.AttrMaskAll)
   if err != nil {
     log.Fatal(err)
   }

@@ -29,7 +29,7 @@
 // purge via lockTrackedFile.Close (covers tclunk and connection-drop stop()
 // paths, both of which DecRef -> File.Close).
 
-package p9
+package tether
 
 import (
 	"context"
@@ -401,7 +401,7 @@ func lockFileID(ref *fidRef) (uint64, error) {
 	return qid.Path, nil
 }
 
-// Test seams (exported for p9_test; creator=nil covers matrix/exhaustion
+// Test seams (exported for tether_test; creator=nil covers matrix/exhaustion
 // guards; fid-bound purge is pinned at the server level via clunk/drop).
 // TryLockTest grants or denies without a fid creator.
 func (t *LockTable) TryLockTest(fileID uint64, client string, pid int, typ LockType, start, length uint64) (LockStatus, error) {

@@ -14,7 +14,7 @@ package localfs
 // Lifecycle: the registry below opens lazily per share-root — on first
 // write via storeForShareRoot, on first read only via openStoreIfExists
 // when the DB file already exists (pure reads never materialize .tether/).
-// CloseModeStores closes every open DB; the embedding server (cmd/p9ufs —
+// CloseModeStores closes every open DB; the embedding server (cmd/tether —
 // follow-up, parent-owned) calls it on server stop. Gneiss commits
 // synchronously per Update, so a closed DB reopens with all bits intact.
 //
@@ -40,7 +40,7 @@ import (
 	"path/filepath"
 	"sync"
 
-	"github.com/Seinra/Tether/p9"
+	"github.com/Seinra/Tether/tether"
 	gneiss "github.com/Seinra/gneiss/v2"
 )
 
@@ -53,7 +53,7 @@ const (
 	// execModesDBFileName is the DB file inside tetherDirName.
 	execModesDBFileName = "execmodes.db"
 	// execBitMask is the honored portion of a stored mode (S5: exec only).
-	execBitMask p9.FileMode = 0111
+	execBitMask tether.FileMode = 0111
 )
 
 // errMissingShareRoot guards persistExecBits against hand-built Locals
@@ -180,7 +180,7 @@ func openStoreIfExists(shareRoot string) (modeStore, error) {
 
 // CloseModeStores closes every open sidecar DB. It is idempotent and safe
 // for concurrent use. The embedding server calls it on server stop
-// (follow-up in cmd/p9ufs shutdown — parent-owned, T4); tests call it
+// (follow-up in cmd/tether shutdown — parent-owned, T4); tests call it
 // directly to prove close-clean durability.
 func CloseModeStores() error {
 	shareStores.mutex.Lock()
@@ -206,14 +206,14 @@ func isReservedStoreName(name string) bool {
 // report exec on Windows, unchanged base on unix). Non-regular files and
 // any identity/store failure fall through to heuristic-or-default so a
 // sidecar outage never breaks lookups (fail-open reads).
-func overlayExecBits(mode p9.FileMode, shareRoot string, filePath string, fileInfo os.FileInfo) p9.FileMode {
+func overlayExecBits(mode tether.FileMode, shareRoot string, filePath string, fileInfo os.FileInfo) tether.FileMode {
 	if !fileInfo.Mode().IsRegular() {
 		return mode
 	}
 	if key, keyErr := fileIdentityKey(filePath, false); keyErr == nil {
 		if store, storeErr := openStoreIfExists(shareRoot); storeErr == nil && store != nil {
 			if modeBits, found := store.get(key); found {
-				if p9.FileMode(modeBits)&execBitMask != 0 {
+				if tether.FileMode(modeBits)&execBitMask != 0 {
 					return mode | execBitMask
 				}
 				return mode &^ execBitMask
@@ -230,7 +230,7 @@ func overlayExecBits(mode p9.FileMode, shareRoot string, filePath string, fileIn
 // record the requested exec state keyed by file identity. Only regular
 // files are tracked (dirs/symlinks keep OS semantics). Errors propagate:
 // a chmod the sidecar cannot persist must not report silent success.
-func persistExecBits(shareRoot string, filePath string, permissions p9.FileMode) error {
+func persistExecBits(shareRoot string, filePath string, permissions tether.FileMode) error {
 	if shareRoot == "" {
 		// Defensive: every Local carries its share root from Attach, so an
 		// empty root means a hand-built Local outside the 9P surface.

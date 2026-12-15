@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-package p9
+package tether
 
 import (
 	"fmt"
@@ -801,7 +801,7 @@ type tunlinkat struct {
 	// Name is the name of the entry to unlink.
 	Name string
 
-	// Flags are extra flags (e.g. O_DIRECTORY). These are not interpreted by p9.
+	// Flags are extra flags (e.g. O_DIRECTORY). These are not interpreted by tether.
 	Flags uint32
 }
 
@@ -997,7 +997,7 @@ func (t *tread) String() string {
 	return fmt.Sprintf("Tread{FID: %d, Offset: %d, Count: %d}", t.fid, t.Offset, t.Count)
 }
 
-// rreadServerPayloader is the response for a Tread by p9 servers.
+// rreadServerPayloader is the response for a Tread by tether servers.
 //
 // rreadServerPayloader exists so the fuzzer can fuzz rread -- however,
 // PayloadCleanup causes it to panic, and putting connState in the fuzzer seems
