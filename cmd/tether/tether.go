@@ -32,14 +32,16 @@ import (
 
 	"github.com/Seinra/Tether/fsimpl/localfs"
 	"github.com/Seinra/Tether/tether"
+	"github.com/Seinra/Tether/version"
 	"github.com/u-root/uio/ulog"
 )
 
 var (
-	verbose   = flag.Bool("v", false, "verbose logging")
-	root      = flag.String("root", "/", "root dir of file system to expose")
-	useUnix   = flag.Bool("unix", false, "use unix domain socket instead of TCP")
-	vsockPort = flag.Uint("vsock", 0, "use Hyper-V/VSOCK socket instead of TCP (value is the AF_VSOCK port; ServiceID follows the VsockServiceID convention, VMID is the wildcard)")
+	verbose     = flag.Bool("v", false, "verbose logging")
+	root        = flag.String("root", "/", "root dir of file system to expose")
+	useUnix     = flag.Bool("unix", false, "use unix domain socket instead of TCP")
+	vsockPort   = flag.Uint("vsock", 0, "use Hyper-V/VSOCK socket instead of TCP (value is the AF_VSOCK port; ServiceID follows the VsockServiceID convention, VMID is the wildcard)")
+	showVersion = flag.Bool("version", false, "print version and exit")
 )
 
 // Prints custom help to document bind address/port and vsock usage.
@@ -67,6 +69,11 @@ func main() {
 			os.Exit(0)
 		}
 		os.Exit(1)
+	}
+	// - print the single-source version and exit before any other handling.
+	if *showVersion {
+		fmt.Println(version.String())
+		os.Exit(0)
 	}
 	// - print usage if params are missing or inconsistent.
 	cfg, err := resolveListen(*useUnix, *vsockPort, flag.Args())

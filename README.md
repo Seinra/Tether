@@ -8,6 +8,19 @@ Tether is a Golang 9P2000.L client and server, forked from `hugelgupf/p9`
 (originally written for gVisor). Tether
 supports Windows, BSD, and Linux on most Go-available architectures.
 
+### Why Tether?
+
+Tether exists to run Podman machines on Windows reliably. Podman serves the
+guest filesystem over 9P with a server derived from `hugelgupf/p9`, and on
+Windows that server falls short: file locks go unimplemented (`ENOSYS`, no
+`Tgetlock` support, so SQLite reports disk I/O errors), Unix execute bits are
+lost, leaked file handles block renames on NTFS, and renames do not hold up
+under concurrent load. Upstream has been quiet for months, so Tether carries
+these fixes in a maintained fork.
+
+Current status: `v0.6.1` is the latest release (see `CHANGELOG/`); the `0.6`
+line tracks Hyper-V stabilization (see `VERSIONING.md`).
+
 ### Server Example
 
 For how to start a server given a `tether.Attacher` implementation, see

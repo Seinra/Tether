@@ -30,10 +30,24 @@ green counting re-smoke.
 4. Announce URL+sha to Conduit for pinning (Conduit pins URL+sha,
    never semver ranges — but the number still has to tell the truth).
 
-## Standing record (2026-12-10)
+## Changelog
+
+Every release ships a per-release file under `CHANGELOG/`
+(`CHANGELOG-X.Y.Z.md`), its head naming the same number as
+`version/version.go`. Retro: `0.6.0` / `0.6.1` (asset `p9ufs.exe`);
+forward: `tether.exe`.
+
+## Standing record (2026-12-10; updated 2026-12-15)
 
 The `0.6` line scope = Hyper-V stabilization **including** vsock transport
 (owner-declared; requested by Conduit as part of the same stabilization
-effort). Pending release = **v0.6.1**. (An earlier draft of this file
-claimed v0.7.0 by counting the new flag in isolation — corrected:
-line scope is owner-declared.)
+effort). Released: `v0.6.0`, `v0.6.1` (assets `p9ufs.exe`). (An earlier
+draft of this file claimed v0.7.0 by counting the new flag in isolation
+— corrected at the time: line scope is owner-declared.)
+
+The `0.7` line scope (owner-declared 2026-12-15) = Tether identity:
+rename total `p9`/`p9ufs` → `tether` (breaking import path + binary),
+single-source versioning (`version/` + `tether --version` + pin test),
+`CHANGELOG/` per release, public README ("Why Tether?").
+Pending release = **v0.7.0** (not tagged yet; tag + `tether.exe`
+asset at release time, then announce URL+sha to Conduit).
