@@ -25,7 +25,12 @@
 // infinite.
 //
 // Bound (exhaustion amendment): total entries capped at maxEntries; further
-// grants fail with ENOLCK and leave stored state unchanged. Clunk/drop
+// grants fail with ENOLCK and leave stored state unchanged. Unlock splits
+// are exempt within a bound (LT-R3-unlock-cap-enolck): an over-cap split
+// proceeds only when it does not resplit a fragment born of a previous
+// exempt split and stays within cap + the unlocking owner's pre-existing
+// entries; otherwise ENOLCK with state unchanged. New grants are never
+// exempt. Clunk/drop
 // purge via lockTrackedFile.Close (covers tclunk and connection-drop stop()
 // paths, both of which DecRef -> File.Close).
 
@@ -55,6 +60,12 @@ type lockEntry struct {
 	// (nil for table-only callers); purge matches it so one Close
 	// releases a whole clone-shared domain (F2).
 	shared File
+	// fromUnlockSplit marks a fragment born of an over-cap exempt Unlock
+	// split (LT-R3-unlock-cap-enolck). The mark is the lineage bound: a
+	// fragment carrying it cannot split again while over the cap, so
+	// repeated interior unlocks cannot ratchet the table past the cap
+	// by more than the pre-existing holdings of the splitting owners.
+	fromUnlockSplit bool
 }
 
 // LockTable is a pure, backend-agnostic POSIX advisory lock table.
@@ -233,7 +244,22 @@ func (t *LockTable) unlock(fileID uint64, client string, pid int, start, length 
 		return linux.EINVAL
 	}
 	uEnd := lockEnd(start, length)
+	// LT-R3-unlock-cap-enolck: per-owner accounting alongside the global
+	// cap. Unlock identifies its owner by (client, pid) — the identity
+	// this seam carries (the fid creator is not passed here, and the
+	// nil-creator TableUnlock path must work) — so the exemption bound
+	// counts that owner's pre-existing entries across the table.
+	unlockingOwnerEntries := 0
+	for _, ownerEntries := range t.entries {
+		for _, ownerEntry := range ownerEntries {
+			if sameOwner(ownerEntry.client, ownerEntry.pid, client, pid) {
+				unlockingOwnerEntries++
+			}
+		}
+	}
 	var kept []lockEntry
+	var splitRemainderIndexes []int
+	splitBornResplit := false
 	removed := 0
 	for _, entry := range list {
 		if !sameOwner(entry.client, entry.pid, client, pid) || !rangesOverlap(entry.start, entry.length, start, length) {
@@ -242,15 +268,18 @@ func (t *LockTable) unlock(fileID uint64, client string, pid int, start, length 
 		}
 		removed++
 		eEnd := lockEnd(entry.start, entry.length)
+		remaindersBefore := len(kept)
 		// Left remainder [entry.start, start).
 		if entry.start < start {
 			kept = append(kept, lockEntry{
-				client:   entry.client,
-				pid:      entry.pid,
-				lockType: entry.lockType,
-				start:    entry.start,
-				length:   start - entry.start,
-				creator:  entry.creator,
+				client:          entry.client,
+				pid:             entry.pid,
+				lockType:        entry.lockType,
+				start:           entry.start,
+				length:          start - entry.start,
+				creator:         entry.creator,
+				shared:          entry.shared,
+				fromUnlockSplit: entry.fromUnlockSplit,
 			})
 		} else {
 			// No left part.
@@ -271,26 +300,49 @@ func (t *LockTable) unlock(fileID uint64, client string, pid int, start, length 
 			}
 			if length != 0 {
 				kept = append(kept, lockEntry{
-					client:   entry.client,
-					pid:      entry.pid,
-					lockType: entry.lockType,
-					start:    uEnd,
-					length:   rLen,
-					creator:  entry.creator,
+					client:          entry.client,
+					pid:             entry.pid,
+					lockType:        entry.lockType,
+					start:           uEnd,
+					length:          rLen,
+					creator:         entry.creator,
+					shared:          entry.shared,
+					fromUnlockSplit: entry.fromUnlockSplit,
 				})
+			}
+		}
+		if len(kept)-remaindersBefore == 2 {
+			// This entry split in two: candidate exempt fragments. They
+			// are marked below only when the split actually lands over
+			// the cap; under the cap they simply inherit the parent mark.
+			splitRemainderIndexes = append(splitRemainderIndexes, remaindersBefore, remaindersBefore+1)
+			if entry.fromUnlockSplit {
+				splitBornResplit = true
 			}
 		}
 	}
 	if removed == 0 {
 		return linux.EINVAL
 	}
-	// Account for split growth against the cap: splits add at most one extra
-	// entry per removed entry. Enforce cap to honor the bound even on Unlock
-	// splits; on exceed, leave state unchanged.
-	newTotal := t.total - removed + len(kept) - (len(list) - removed)
-	_ = newTotal
-	if t.total-removed+len(kept)-(len(list)-removed) > t.maxEntries {
-		return linux.ENOLCK
+	// LT-R3-unlock-cap-enolck: releasing must not depend on unrelated
+	// global fullness. A split that would exceed the cap is exempt only
+	// within the bound — it replaces pre-existing holdings (1 entry ->
+	// at most 2 per touched entry), never creates holdings from nothing,
+	// and must not resplit a fragment an earlier exempt split produced.
+	// The lineage condition is load-bearing: a purely dynamic bound
+	// (cap + owner's current entries) ratchets, because each exempt
+	// split raises the owner's count and with it the next ceiling.
+	// Over-cap delta <= 0 (truncation/release) always proceeds. On
+	// rejection the stored state is unchanged. New grants in tryLock
+	// stay capped with no exemption.
+	newTotal := t.total + len(kept) - len(list)
+	if newTotal > t.maxEntries {
+		if splitBornResplit || newTotal > t.maxEntries+unlockingOwnerEntries {
+			return linux.ENOLCK
+		}
+		for _, remainderIndex := range splitRemainderIndexes {
+			kept[remainderIndex].fromUnlockSplit = true
+		}
 	}
 	if len(kept) == 0 {
 		delete(t.entries, fileID)

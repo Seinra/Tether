@@ -164,6 +164,149 @@ func TestLockTableGetLockContract(t *testing.T) {
 	}
 }
 
+// LT-R3-unlock-cap-enolck (a): at the cap, a partial Unlock that splits
+// the holder's entry succeeds instead of failing ENOLCK with the lock
+// retained. Remaining fragments still exclude rivals; the freed range is
+// grantable only once the global count drops back under the cap (new
+// grants are never exempt — see (b)).
+func TestLockTableUnlockSplitExemptAtCap(t *testing.T) {
+	tb := tether.NewLockTable(4)
+	fid := uint64(0xCA9)
+	mustGrant(t, tb, fid, "holder", 1, tether.WriteLock, 0, 100)
+	mustGrant(t, tb, fid, "filler-a", 100, tether.WriteLock, 1000, 10)
+	mustGrant(t, tb, fid, "filler-b", 101, tether.WriteLock, 2000, 10)
+	mustGrant(t, tb, fid, "filler-c", 102, tether.WriteLock, 3000, 10)
+	if got := tb.Count(); got != 4 {
+		t.Fatalf("setup count = %d, want 4 (at cap)", got)
+	}
+	// Partial unlock splits [0,100) around [40,50): exempt over the cap.
+	if _, err := tb.TryLockTest(fid, "holder", 1, tether.Unlock, 40, 10); err != nil {
+		t.Fatalf("at-cap partial Unlock = %v, want nil (LT-R3-unlock-cap-enolck)", err)
+	}
+	if got := tb.Count(); got != 5 {
+		t.Fatalf("count after exempt split = %d, want 5 (cap 4 + 1 split fragment)", got)
+	}
+	// Rival still blocked on both remaining fragments.
+	mustBlock(t, tb, fid, "rival", 2, tether.WriteLock, 10, 10)
+	mustBlock(t, tb, fid, "rival", 2, tether.WriteLock, 60, 10)
+	// Freed range: a new grant is never exempt, so at count 5 > cap 4 it
+	// still fails ENOLCK and leaves state unchanged.
+	st, err := tb.TryLockTest(fid, "rival", 2, tether.WriteLock, 40, 10)
+	if err == nil || st != tether.LockStatusError || !isEnolck(err) {
+		t.Fatalf("freed-range grant over cap = (%v,%v), want (Error,ENOLCK)", st, err)
+	}
+	if got := tb.Count(); got != 5 {
+		t.Fatalf("rejected freed-range grant mutated state: count = %d, want 5", got)
+	}
+	// Holder releases both fragments; the freed range becomes grantable.
+	if _, err := tb.TryLockTest(fid, "holder", 1, tether.Unlock, 0, 40); err != nil {
+		t.Fatalf("release left fragment: %v", err)
+	}
+	if _, err := tb.TryLockTest(fid, "holder", 1, tether.Unlock, 50, 50); err != nil {
+		t.Fatalf("release right fragment: %v", err)
+	}
+	mustGrant(t, tb, fid, "rival", 2, tether.WriteLock, 40, 10)
+	if got := tb.Count(); got != 4 {
+		t.Fatalf("count after release + freed grant = %d, want 4", got)
+	}
+}
+
+// LT-R3-unlock-cap-enolck (b): the exemption covers Unlock splits only.
+// A brand-new grant at (or over) the cap still fails ENOLCK with state
+// unchanged, before and after an exempt split.
+func TestLockTableNewGrantAtCapStillEnolckAfterUnlockSplit(t *testing.T) {
+	tb := tether.NewLockTable(2)
+	fid := uint64(0xCA9B)
+	mustGrant(t, tb, fid, "holder", 1, tether.WriteLock, 0, 100)
+	mustGrant(t, tb, fid, "filler", 100, tether.WriteLock, 1000, 10)
+	st, err := tb.TryLockTest(fid, "late", 999, tether.WriteLock, 9000, 10)
+	if err == nil || st != tether.LockStatusError || !isEnolck(err) {
+		t.Fatalf("grant at cap = (%v,%v), want (Error,ENOLCK)", st, err)
+	}
+	if got := tb.Count(); got != 2 {
+		t.Fatalf("rejected grant mutated state: count = %d, want 2", got)
+	}
+	// Exempt split pushes the table to 3; grants stay capped.
+	if _, err := tb.TryLockTest(fid, "holder", 1, tether.Unlock, 40, 10); err != nil {
+		t.Fatalf("exempt split: %v", err)
+	}
+	st, err = tb.TryLockTest(fid, "late", 999, tether.WriteLock, 9000, 10)
+	if err == nil || st != tether.LockStatusError || !isEnolck(err) {
+		t.Fatalf("grant over cap after split = (%v,%v), want (Error,ENOLCK)", st, err)
+	}
+	if got := tb.Count(); got != 3 {
+		t.Fatalf("rejected grant after split mutated state: count = %d, want 3", got)
+	}
+}
+
+// LT-R3-unlock-cap-enolck (c): the exemption is bounded. The holder held
+// exactly 1 entry when the table filled, so split/relock cycling may
+// exceed the cap by at most that 1 (ceiling = cap+1): fragments born of
+// an exempt split cannot split again over the cap, and relocking the
+// freed range is a new grant (never exempt). Edge truncations and full
+// releases of fragments always proceed (delta <= 0).
+func TestLockTableUnlockSplitExemptionBounded(t *testing.T) {
+	const tableCap = 4
+	const exemptionCeiling = tableCap + 1 // holder pre-existing entries at cap = 1
+	tb := tether.NewLockTable(tableCap)
+	fid := uint64(0xCA9C)
+	mustGrant(t, tb, fid, "holder", 1, tether.WriteLock, 0, 100)
+	mustGrant(t, tb, fid, "filler-a", 100, tether.WriteLock, 1000, 10)
+	mustGrant(t, tb, fid, "filler-b", 101, tether.WriteLock, 2000, 10)
+	mustGrant(t, tb, fid, "filler-c", 102, tether.WriteLock, 3000, 10)
+	assertWithinCeiling := func(step string) {
+		t.Helper()
+		if got := tb.Count(); got > exemptionCeiling {
+			t.Fatalf("%s: count = %d exceeds exemption ceiling %d", step, got, exemptionCeiling)
+		}
+	}
+	// First interior split: exempt, lands exactly on the ceiling.
+	if _, err := tb.TryLockTest(fid, "holder", 1, tether.Unlock, 40, 10); err != nil {
+		t.Fatalf("first split: %v", err)
+	}
+	assertWithinCeiling("first split")
+	// Splitting a split-born fragment over the cap: ENOLCK, unchanged.
+	st, err := tb.TryLockTest(fid, "holder", 1, tether.Unlock, 10, 10)
+	if err == nil || st != tether.LockStatusError || !isEnolck(err) {
+		t.Fatalf("split of split-born fragment = (%v,%v), want (Error,ENOLCK)", st, err)
+	}
+	mustBlock(t, tb, fid, "rival", 2, tether.WriteLock, 10, 10)
+	assertWithinCeiling("split-born resplit rejected")
+	// Relocking the freed range is a new grant: never exempt.
+	st, err = tb.TryLockTest(fid, "holder", 1, tether.WriteLock, 40, 10)
+	if err == nil || st != tether.LockStatusError || !isEnolck(err) {
+		t.Fatalf("relock freed range over cap = (%v,%v), want (Error,ENOLCK)", st, err)
+	}
+	assertWithinCeiling("relock rejected")
+	// Edge truncation of a fragment (delta 0) still proceeds over the cap.
+	if _, err := tb.TryLockTest(fid, "holder", 1, tether.Unlock, 0, 10); err != nil {
+		t.Fatalf("edge truncation over cap: %v", err)
+	}
+	if got := tb.Count(); got != exemptionCeiling {
+		t.Fatalf("count after truncation = %d, want %d", got, exemptionCeiling)
+	}
+	mustBlock(t, tb, fid, "rival", 2, tether.WriteLock, 10, 10)
+	// Interior split of the other fragment over the cap: rejected again.
+	st, err = tb.TryLockTest(fid, "holder", 1, tether.Unlock, 60, 10)
+	if err == nil || st != tether.LockStatusError || !isEnolck(err) {
+		t.Fatalf("second fragment split = (%v,%v), want (Error,ENOLCK)", st, err)
+	}
+	assertWithinCeiling("second fragment split rejected")
+	// Full release drops under the cap; a fresh grant + split may use the
+	// same one-fragment headroom again, never more.
+	if _, err := tb.TryLockTest(fid, "holder", 1, tether.Unlock, 10, 90); err != nil {
+		t.Fatalf("full release: %v", err)
+	}
+	mustGrant(t, tb, fid, "holder", 1, tether.WriteLock, 0, 100)
+	if _, err := tb.TryLockTest(fid, "holder", 1, tether.Unlock, 40, 10); err != nil {
+		t.Fatalf("second cycle split: %v", err)
+	}
+	if got := tb.Count(); got != exemptionCeiling {
+		t.Fatalf("second cycle count = %d, want ceiling %d", got, exemptionCeiling)
+	}
+	assertWithinCeiling("second cycle")
+}
+
 func isEinval(err error) bool {
 	return err == linux.EINVAL
 }

@@ -61,6 +61,11 @@ const (
 // that bypass Attach (no share root to scope the sidecar to).
 var errMissingShareRoot = errors.New("localfs: refusing exec-bit persist without a share root")
 
+// errModeStoreClosed is returned by writes (put/delete) attempted on a
+// store whose DB has been closed (EX-R3-004). Reads on a closed store
+// report a miss instead (fail-open reads preserved).
+var errModeStoreClosed = errors.New("localfs: exec-bit store is closed")
+
 // modeStore is the seam the read/write paths program against. The only
 // production backend is the Gneiss one below.
 type modeStore interface {
@@ -72,11 +77,27 @@ type modeStore interface {
 
 // gneissModeStore is the Gneiss backend. Values are uint32 big-endian;
 // short/corrupt values read back as a miss (fail-open to defaults).
+//
+// EX-R3-004 (close-vs-serve race): mu + closed quiesce close against
+// serving. get/put/delete hold RLock and check closed, so the DB is
+// only ever used while open; close takes Lock, latches closed, and
+// closes the DB after every in-flight op finishes. Lock order is
+// registry (shareStores.mutex) -> store (mu), never reversed: store
+// ops never take the registry lock, and CloseModeStores takes the
+// registry lock before calling close. The lock is held only across
+// the DB op itself.
 type gneissModeStore struct {
+	mu       sync.RWMutex
+	closed   bool
 	database *gneiss.DB
 }
 
 func (store *gneissModeStore) get(key []byte) (uint32, bool) {
+	store.mu.RLock()
+	defer store.mu.RUnlock()
+	if store.closed { // EX-R3-004: closed store reads as a miss (fail-open).
+		return 0, false
+	}
 	var found bool
 	var modeBits uint32
 	viewErr := store.database.View(func(tx *gneiss.Tx) error {
@@ -100,6 +121,11 @@ func (store *gneissModeStore) get(key []byte) (uint32, bool) {
 }
 
 func (store *gneissModeStore) put(key []byte, modeBits uint32) error {
+	store.mu.RLock()
+	defer store.mu.RUnlock()
+	if store.closed { // EX-R3-004: closed store rejects writes (fail-closed).
+		return errModeStoreClosed
+	}
 	return store.database.Update(func(tx *gneiss.Tx) error {
 		bucket, bucketErr := tx.CreateBucketIfNotExists([]byte(execModesBucket))
 		if bucketErr != nil {
@@ -112,6 +138,11 @@ func (store *gneissModeStore) put(key []byte, modeBits uint32) error {
 }
 
 func (store *gneissModeStore) delete(key []byte) error {
+	store.mu.RLock()
+	defer store.mu.RUnlock()
+	if store.closed { // EX-R3-004: closed store rejects writes (fail-closed).
+		return errModeStoreClosed
+	}
 	return store.database.Update(func(tx *gneiss.Tx) error {
 		bucket := tx.Bucket([]byte(execModesBucket))
 		if bucket == nil {
@@ -121,7 +152,15 @@ func (store *gneissModeStore) delete(key []byte) error {
 	})
 }
 
+// close latches the store closed and closes the DB once in-flight ops
+// drain (EX-R3-004). Idempotent: a second close is a no-op success.
 func (store *gneissModeStore) close() error {
+	store.mu.Lock()
+	defer store.mu.Unlock()
+	if store.closed {
+		return nil
+	}
+	store.closed = true
 	return store.database.Close()
 }
 

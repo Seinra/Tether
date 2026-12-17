@@ -10,9 +10,12 @@ package localfs
 // wiring through Attach/Walk/GetAttr/SetAttr/RenameAt/Readdir.
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
+	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/Seinra/Tether/tether"
@@ -495,6 +498,124 @@ func TestUnlinkDropsSidecarEntry(t *testing.T) {
 	checkFreshDefault(t, fresh2, "tool2")
 	fresh2.Close()
 	root2.Close()
+}
+
+// TestExecSidecarCloseRacesServing pins EX-R3-004: CloseModeStores racing
+// serving must never panic, never data-race, and never surface a torn
+// store. Workers hammer get/put through both a freshly resolved store
+// and one long-lived stale reference held across closes, while the main
+// goroutine cycles CloseModeStores + reopen. Run under -race.
+func TestExecSidecarCloseRacesServing(t *testing.T) {
+	shareDir := t.TempDir()
+	t.Cleanup(func() { _ = CloseModeStores() })
+
+	staleStore, openErr := storeForShareRoot(shareDir)
+	if openErr != nil {
+		t.Fatal(openErr)
+	}
+	seedKey := []byte{0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 4, 2}
+	if putErr := staleStore.put(seedKey, 0755); putErr != nil {
+		t.Fatal(putErr)
+	}
+
+	stopServing := make(chan struct{})
+	var servingWaitGroup sync.WaitGroup
+	var panicReportsMu sync.Mutex
+	var panicReports []any
+	var servingOps atomic.Int64
+	for workerIndex := 0; workerIndex < 4; workerIndex++ {
+		servingWaitGroup.Add(1)
+		go func(workerID int) {
+			defer servingWaitGroup.Done()
+			defer func() {
+				if panicValue := recover(); panicValue != nil {
+					panicReportsMu.Lock()
+					panicReports = append(panicReports, panicValue)
+					panicReportsMu.Unlock()
+				}
+			}()
+			workerKey := []byte{byte(workerID), 0, 0, 7, 0, 0, 0, 0, 0, 0, 4, 2}
+			for {
+				select {
+				case <-stopServing:
+					return
+				default:
+				}
+				// Hammer the stale reference (closed under us by the
+				// close cycles) and a freshly resolved store alike.
+				_, _ = staleStore.get(seedKey)
+				_ = staleStore.put(seedKey, 0755)
+				servingOps.Add(1)
+				currentStore, resolveErr := storeForShareRoot(shareDir)
+				if resolveErr != nil {
+					continue
+				}
+				_, _ = currentStore.get(workerKey)
+				_ = currentStore.put(workerKey, 0755)
+				servingOps.Add(1)
+			}
+		}(workerIndex)
+	}
+
+	for closeCycle := 0; closeCycle < 30; closeCycle++ {
+		if closeErr := CloseModeStores(); closeErr != nil {
+			t.Fatalf("close cycle %d: CloseModeStores() = %v, want nil", closeCycle, closeErr)
+		}
+		if _, reopenErr := storeForShareRoot(shareDir); reopenErr != nil {
+			t.Fatalf("close cycle %d: reopen = %v, want nil", closeCycle, reopenErr)
+		}
+		runtime.Gosched()
+	}
+	close(stopServing)
+	servingWaitGroup.Wait()
+
+	if len(panicReports) != 0 {
+		t.Fatalf("serving panicked during close cycles: %v", panicReports)
+	}
+	if servingOps.Load() == 0 {
+		t.Fatal("workers performed no serving ops (foundSeed guard: stress was vacuous)")
+	}
+
+	// EX-R3-004 guarantee on the stale reference: the first close cycle
+	// closed staleStore for good (reopens mint a new store object), so
+	// reads miss and writes fail closed with the typed sentinel — never
+	// a use of the closed DB.
+	if _, found := staleStore.get(seedKey); found {
+		t.Error("get on closed stale store = hit, want miss (fail-open)")
+	}
+	if putErr := staleStore.put(seedKey, 0755); !errors.Is(putErr, errModeStoreClosed) {
+		t.Errorf("put on closed stale store = %v, want errModeStoreClosed", putErr)
+	}
+	if deleteErr := staleStore.delete(seedKey); !errors.Is(deleteErr, errModeStoreClosed) {
+		t.Errorf("delete on closed stale store = %v, want errModeStoreClosed", deleteErr)
+	}
+
+	// The DB reopens clean after the race: a committed bit survives a
+	// final close/reopen cycle.
+	if closeErr := CloseModeStores(); closeErr != nil {
+		t.Fatal(closeErr)
+	}
+	reopenedStore, reopenErr := storeForShareRoot(shareDir)
+	if reopenErr != nil {
+		t.Fatal(reopenErr)
+	}
+	if putErr := reopenedStore.put(seedKey, 0644); putErr != nil {
+		t.Fatal(putErr)
+	}
+	if closeErr := CloseModeStores(); closeErr != nil {
+		t.Fatal(closeErr)
+	}
+	finalStore, finalErr := storeForShareRoot(shareDir)
+	if finalErr != nil {
+		t.Fatal(finalErr)
+	}
+	finalBits, found := finalStore.get(seedKey)
+	if !found {
+		t.Fatal("get after final close/reopen = miss, want hit (durable bit)")
+	}
+	if finalBits&0111 != 0 {
+		t.Fatalf("bits after final close/reopen = %#o, want exec bits clear", finalBits)
+	}
 }
 
 // TestReadPathCreatesNoStoreDir guards lazy lifecycle: pure reads never

@@ -38,3 +38,13 @@ silently serving the wrong tree.
   case-insensitive filesystems), and a `\\?\`-prefixed share
   root is normalized at attach so walks and the sidecar work
   through the serving surface.
+- Sidecar close race: closing the exec-bit stores now quiesces
+  against serving. A close racing with lookups/persists previously
+  closed storage still in use; stores are now closed under a
+  per-store lock, so reads on a closed store miss (fail-open) and
+  writes fail closed, and the DB reopens clean.
+- Advisory lock table: a partial unlock at the entry cap is no
+  longer refused with ENOLCK while the lock stays held. Unlock
+  splits are exempt from the cap within a bound (fragments born
+  of an exempt split cannot split again over the cap); new grants
+  remain capped.
