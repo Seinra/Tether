@@ -266,8 +266,9 @@ func TestGuestServer(t *testing.T) {
 
 		const alphabet = "ABCDEFGHIJKLMNOPQRST" // UVWXYZ"
 		for _, a := range alphabet {
-			// Max attribute name size: 255
-			attr := fmt.Sprintf("trusted.tether.%s%c", bytes.Repeat([]byte("z"), 242), a)
+			// Max attribute name size: 255 bytes total
+			// (15-byte "trusted.tether." prefix + 239 filler + 1 suffix).
+			attr := fmt.Sprintf("trusted.tether.%s%c", bytes.Repeat([]byte("z"), 239), a)
 			attrs = append(attrs, attr)
 			if err := unix.Setxattr(p, attr, []byte("y"), 0); err != nil {
 				t.Fatalf("Setxattr(%s) = %v", attr, err)

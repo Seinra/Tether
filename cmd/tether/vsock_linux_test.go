@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/Seinra/Tether/fsimpl/localfs"
 	"github.com/Seinra/Tether/tether"
@@ -55,10 +56,46 @@ func freeVsockPort(t *testing.T) uint32 {
 }
 
 // skipIfNoVsockTransport is the cross-platform skip probe used by the shared
-// rename-stress harness (vsock_stress_test.go).
+// rename-stress harness (vsock_stress_test.go). The socket-stack probe
+// alone is not enough: some hosts (CI VMs without a hypervisor) create
+// AF_VSOCK sockets and even bind CID_ANY, but cannot complete a
+// loopback dial to CID_LOCAL. Probe a real dial and skip when the
+// transport cannot carry one.
 func skipIfNoVsockTransport(t *testing.T) {
 	t.Helper()
 	skipIfNoVsock(t)
+	probeVsockLoopback(t)
+}
+
+// probeVsockLoopback skips unless a dial to a locally bound
+// CID_ANY listener completes. The listener is never accepted from:
+// a completed dial (kernel handshake into the backlog) is enough
+// to prove loopback transport, and a failed or hung dial means
+// this environment cannot run vsock loopback tests.
+func probeVsockLoopback(t *testing.T) {
+	t.Helper()
+	port := freeVsockPort(t)
+	l, err := vsockListen(port)
+	if err != nil {
+		t.Skipf("vsock loopback listen unavailable on this host: %v", err)
+	}
+	defer func() { _ = l.Close() }()
+	dialDone := make(chan error, 1)
+	go func() {
+		conn, dialErr := vsockDial(port)
+		if conn != nil {
+			_ = conn.Close()
+		}
+		dialDone <- dialErr
+	}()
+	select {
+	case dialErr := <-dialDone:
+		if dialErr != nil {
+			t.Skipf("no vsock loopback transport on this host: %v", dialErr)
+		}
+	case <-time.After(5 * time.Second):
+		t.Skipf("vsock loopback dial timed out on this host")
+	}
 }
 
 // TestVsockRenameStressCount is the L8 regression lock: concurrent
@@ -109,7 +146,7 @@ func TestVsockBindFreeAndOccupied(t *testing.T) {
 // Tversion (via NewClient) plus a rename over AF_VSOCK. It skips when the
 // host has no vsock loopback transport.
 func TestVsockEndToEnd(t *testing.T) {
-	skipIfNoVsock(t)
+	skipIfNoVsockTransport(t)
 	port := freeVsockPort(t)
 
 	l, err := vsockListen(port)
