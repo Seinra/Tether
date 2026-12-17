@@ -296,6 +296,9 @@ func (l *Local) Mkdir(name string, permissions tether.FileMode, _ tether.UID, _ 
 //
 // Not properly implemented.
 func (l *Local) Symlink(oldname string, newname string, _ tether.UID, _ tether.GID) (tether.QID, error) {
+	if isReservedStoreName(newname) {
+		return tether.QID{}, linux.EPERM
+	}
 	if err := os.Symlink(oldname, path.Join(l.path, newname)); err != nil {
 		return tether.QID{}, err
 	}
@@ -308,6 +311,9 @@ func (l *Local) Symlink(oldname string, newname string, _ tether.UID, _ tether.G
 //
 // Not properly implemented.
 func (l *Local) Link(target tether.File, newname string) error {
+	if isReservedStoreName(newname) {
+		return linux.EPERM
+	}
 	tl, ok := tether.UnwrapFile(target).(*Local)
 	if !ok || tl == nil {
 		return linux.EINVAL
@@ -322,6 +328,12 @@ func (l *Local) Link(target tether.File, newname string) error {
 // out-of-volume moves (T2; see rename_windows.go). Linux stays os.Rename
 // byte-identical (see rename_unix.go).
 func (l *Local) RenameAt(oldName string, newDir tether.File, newName string) error {
+	// Reserved names are denied on both sides: renaming onto the
+	// sidecar dir would collide with it, renaming it away over 9P
+	// would move live sidecar state out from under the server.
+	if isReservedStoreName(oldName) || isReservedStoreName(newName) {
+		return linux.EPERM
+	}
 	nl, ok := tether.UnwrapFile(newDir).(*Local)
 	if !ok || nl == nil {
 		return linux.EINVAL
@@ -344,6 +356,9 @@ func (l *Local) Readlink() (string, error) {
 // A notification with no error channel: a foreign parent is ignored
 // (path kept) instead of crashing the server.
 func (l *Local) Renamed(parent tether.File, newName string) {
+	if isReservedStoreName(newName) {
+		return
+	}
 	if pl, ok := tether.UnwrapFile(parent).(*Local); ok && pl != nil {
 		l.path = path.Join(pl.path, newName)
 	}

@@ -3,6 +3,8 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"fmt"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -106,6 +108,72 @@ func TestStartupComposition(t *testing.T) {
 			}
 		case <-time.After(15 * time.Second):
 			t.Fatal("timed out waiting for serving announcement")
+		}
+	})
+
+	// Verifier F1 (RH-R3-003 discrimination): with a RELATIVE -root
+	// flag, the announcement must carry the resolved absolute root,
+	// not the raw flag value — an absolute-path input cannot
+	// discriminate the two (the shipped subcase above cannot either).
+	t.Run("announces resolved root for relative flag", func(t *testing.T) {
+		parent := t.TempDir()
+		if err := os.Mkdir(filepath.Join(parent, "relshare"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		cmd := exec.Command(bin, "-root", "relshare", "127.0.0.1:0")
+		cmd.Dir = parent
+		stderrPipe, err := cmd.StderrPipe()
+		if err != nil {
+			t.Fatalf("stderr pipe: %v", err)
+		}
+		if err := cmd.Start(); err != nil {
+			t.Fatalf("start server: %v", err)
+		}
+		defer func() {
+			_ = cmd.Process.Kill()
+			_ = cmd.Wait()
+		}()
+		lineCh := make(chan string, 1)
+		go func() {
+			line, _ := bufio.NewReader(stderrPipe).ReadString('\n')
+			lineCh <- line
+		}()
+		want := "tether: serving root " + filepath.Join(parent, "relshare") + " on tcp 127.0.0.1:0"
+		select {
+		case line := <-lineCh:
+			if !strings.Contains(line, want) {
+				t.Fatalf("first stderr line = %q, want resolved announcement %q", line, want)
+			}
+			if strings.Contains(line, "serving root relshare on") {
+				t.Fatalf("announcement carries raw relative flag, want resolved absolute: %q", line)
+			}
+		case <-time.After(15 * time.Second):
+			t.Fatal("timed out waiting for serving announcement")
+		}
+	})
+
+	// Verifier F1 (announce-after-bind discrimination): a bind
+	// failure must exit 2 with NO serving announcement.
+	t.Run("bind failure announces nothing", func(t *testing.T) {
+		listener, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = listener.Close() }()
+		port := listener.Addr().(*net.TCPAddr).Port
+		cmd := exec.Command(bin, "-root", t.TempDir(), fmt.Sprintf("127.0.0.1:%d", port))
+		var stderr bytes.Buffer
+		cmd.Stderr = &stderr
+		runErr := cmd.Run()
+		exitErr, ok := runErr.(*exec.ExitError)
+		if !ok || exitErr.ExitCode() != 2 {
+			t.Fatalf("err = %v, want exit status 2 (stderr %q)", runErr, stderr.String())
+		}
+		if !strings.Contains(stderr.String(), "err binding") {
+			t.Fatalf("stderr = %q, want bind failure", stderr.String())
+		}
+		if strings.Contains(stderr.String(), "serving root") {
+			t.Fatalf("stderr = %q, must not announce serving on bind failure", stderr.String())
 		}
 	})
 }
