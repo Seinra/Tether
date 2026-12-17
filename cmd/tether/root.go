@@ -1,6 +1,7 @@
 package main
 
 import (
+	"flag"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -24,6 +25,28 @@ func resolveRoot(root string) (string, error) {
 		return "", fmt.Errorf("tether: -root %q: not a directory", abs)
 	}
 	return abs, nil
+}
+
+// rootExplicitlySet reports whether -root was explicitly set on fs
+// (as opposed to left at its "/" default), via flag.Visit.
+func rootExplicitlySet(fs *flag.FlagSet) bool {
+	set := false
+	fs.Visit(func(f *flag.Flag) {
+		if f.Name == "root" {
+			set = true
+		}
+	})
+	return set
+}
+
+// checkRootRequirement enforces the vsock deployment contract: -root
+// must be passed explicitly in vsock mode, fail-closed before bind.
+// tcp/unix keep the "/" default for compatibility.
+func checkRootRequirement(network string, rootSet bool) error {
+	if network == "vsock" && !rootSet {
+		return fmt.Errorf("tether: -root is required in vsock mode")
+	}
+	return nil
 }
 
 // listenDescription renders the resolved listen endpoint for the startup

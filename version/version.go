@@ -8,7 +8,7 @@
 package version
 
 // Version is the current product version. Bump it in the release commit.
-var Version = "0.7.1"
+var Version = "0.8.0"
 
 // Branch and Commit identify the build source. They default to "dev" and
 // are set at release-build time via -ldflags:

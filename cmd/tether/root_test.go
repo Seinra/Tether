@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"flag"
 	"os"
 	"path/filepath"
 	"strings"
@@ -51,6 +52,62 @@ func TestResolveRootFileNotDir(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "not a directory") {
 		t.Errorf("resolveRoot(%q) err = %v, want 'not a directory'", file, err)
+	}
+}
+
+func TestCheckRootRequirement(t *testing.T) {
+	for name, tc := range map[string]struct {
+		network string
+		rootSet bool
+		wantErr string
+	}{
+		"vsock without explicit root": {"vsock", false, "-root"},
+		"vsock with explicit root":    {"vsock", true, ""},
+		"tcp without explicit root":   {"tcp", false, ""},
+		"unix without explicit root":  {"unix", false, ""},
+	} {
+		name, tc := name, tc
+		t.Run(name, func(t *testing.T) {
+			err := checkRootRequirement(tc.network, tc.rootSet)
+			if tc.wantErr == "" {
+				if err != nil {
+					t.Errorf("checkRootRequirement(%q, %v) = %v, want nil", tc.network, tc.rootSet, err)
+				}
+				return
+			}
+			if err == nil {
+				t.Fatalf("checkRootRequirement(%q, %v) = nil, want error mentioning -root required", tc.network, tc.rootSet)
+			}
+			if !strings.Contains(err.Error(), "-root") || !strings.Contains(err.Error(), "required") {
+				t.Errorf("checkRootRequirement(%q, %v) err = %v, want mention of -root required", tc.network, tc.rootSet, err)
+			}
+		})
+	}
+}
+
+func TestRootExplicitlySet(t *testing.T) {
+	for name, tc := range map[string]struct {
+		args []string
+		want bool
+	}{
+		"no args":         {nil, false},
+		"root set":        {[]string{"-root", "x"}, true},
+		"root set equals": {[]string{"-root=x"}, true},
+		"other flag only": {[]string{"-v"}, false},
+	} {
+		name, tc := name, tc
+		t.Run(name, func(t *testing.T) {
+			fs := flag.NewFlagSet("test", flag.ContinueOnError)
+			fs.SetOutput(os.Stderr)
+			fs.String("root", "/", "root dir")
+			fs.Bool("v", false, "verbose")
+			if err := fs.Parse(tc.args); err != nil {
+				t.Fatalf("parse %v: %v", tc.args, err)
+			}
+			if got := rootExplicitlySet(fs); got != tc.want {
+				t.Errorf("rootExplicitlySet after parse %v = %v, want %v", tc.args, got, tc.want)
+			}
+		})
 	}
 }
 

@@ -72,3 +72,8 @@ PATCH never breaks pre-1.0):
   Expected release `v0.8.0`, with the Breaking entry + migration in
   its changelog. Tags/assets for both are release-gate decisions
   (owner), never part of the coding slices.
+
+- **v0.8.0 pending release** (not tagged; release gate is an owner
+  decision): `-root` required and explicit in vsock mode, fail-closed
+  before bind — see `CHANGELOG/CHANGELOG-0.8.0.md` (Breaking +
+  migration). The v0.7.1 declaration above is unchanged.

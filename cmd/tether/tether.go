@@ -38,7 +38,7 @@ import (
 
 var (
 	verbose     = flag.Bool("v", false, "verbose logging")
-	root        = flag.String("root", "/", "root dir of file system to expose")
+	root        = flag.String("root", "/", "root dir of file system to expose (required with -vsock)")
 	useUnix     = flag.Bool("unix", false, "use unix domain socket instead of TCP")
 	vsockPort   = flag.Uint("vsock", 0, "use Hyper-V/VSOCK socket instead of TCP (value is the AF_VSOCK port; ServiceID follows the VsockServiceID convention, VMID is the wildcard)")
 	showVersion = flag.Bool("version", false, "print version and exit")
@@ -82,6 +82,15 @@ func main() {
 			Usage()
 			os.Exit(0)
 		}
+		fmt.Fprintf(os.Stderr, "err: %v\n", err)
+		os.Exit(1)
+	}
+
+	// Fail closed in vsock mode without an explicit -root, before
+	// resolving the root or binding anything: never silently serve
+	// the volume root of the cwd in vsock mode.
+	rootSet := rootExplicitlySet(flag.CommandLine)
+	if err := checkRootRequirement(cfg.network, rootSet); err != nil {
 		fmt.Fprintf(os.Stderr, "err: %v\n", err)
 		os.Exit(1)
 	}
