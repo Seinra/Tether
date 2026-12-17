@@ -26,7 +26,9 @@ green counting re-smoke.
 2. Tag `vX.Y.Z` on that SHA, push the tag.
 3. GitHub release with `tether.exe` (windows/amd64, `-trimpath`,
    built from the tag HEAD, product tree verified clean) plus
-   `SHA256SUMS.txt`; read the hashes back before announcing.
+   `SHA256SUMS.txt` and `tether-pin.json` (generate with
+   `scripts/release-manifest.sh <version> <asset> <download-url>`);
+   read the hashes back before announcing.
 4. Announce URL+sha to Conduit for pinning (Conduit pins URL+sha,
    never semver ranges — but the number still has to tell the truth).
 
@@ -81,7 +83,7 @@ Released 2026-12-17 (repo made public the same day): `v0.7.1` tag on
 Both with `SHA256SUMS.txt`, hashes read back from the published
 assets. Conduit announcement follows with URL+sha per release.
 
-- **v0.8.0 pending release** (not tagged; release gate is an owner
-  decision): `-root` required and explicit in vsock mode, fail-closed
-  before bind — see `CHANGELOG/CHANGELOG-0.8.0.md` (Breaking +
-  migration). The v0.7.1 declaration above is unchanged.
+- **v0.8.0 released 2026-12-17** (see the Released paragraph above
+  and `CHANGELOG/CHANGELOG-0.8.0.md` for Breaking + migration).
+  Releases ship `tether-pin.json` (schema v1) beside `SHA256SUMS.txt`;
+  see `CONTRACT.md` (“Pin manifest”).

@@ -53,7 +53,8 @@ tether -vsock <port> -root <dir>
 
 The server validates the root before binding (it must exist, be a directory,
 and be readable) and announces the resolved root on stderr at startup.
-`tether --version` prints the build version.
+`tether --version` prints the build version. Integrators pinning or
+supervising the binary: see [CONTRACT.md](CONTRACT.md).
 
 ### Client Example
 
