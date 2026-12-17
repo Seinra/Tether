@@ -314,3 +314,34 @@ func isEinval(err error) bool {
 func isEnolck(err error) bool {
 	return err == linux.ENOLCK
 }
+
+// TestLockTableUnlockDeltaNonPositiveMultiOwner is the independent
+// verifier's durable probe for the T9 blocker: after X's exempt
+// splits push the table over cap, Y's delta<=0 unlocks (edge
+// truncation, then full release of its last fragment) must proceed
+// — releasing must not depend on another owner's exempt splits.
+func TestLockTableUnlockDeltaNonPositiveMultiOwner(t *testing.T) {
+	tb := tether.NewLockTable(4)
+	fid := uint64(0xCAFE1)
+	mustGrant(t, tb, fid, "x-owner", 1, tether.WriteLock, 0, 100)
+	mustGrant(t, tb, fid, "x-owner", 1, tether.WriteLock, 1000, 10)
+	mustGrant(t, tb, fid, "x-owner", 1, tether.WriteLock, 2000, 10)
+	mustGrant(t, tb, fid, "y-owner", 2, tether.WriteLock, 3000, 10)
+	for _, u := range [][2]uint64{{40, 10}, {1005, 2}, {2005, 2}} {
+		if _, err := tb.TryLockTest(fid, "x-owner", 1, tether.Unlock, u[0], u[1]); err != nil {
+			t.Fatalf("x exempt split [%d,+%d): %v", u[0], u[1], err)
+		}
+	}
+	if got := tb.Count(); got != 7 {
+		t.Fatalf("count=%d want 7", got)
+	}
+	if _, err := tb.TryLockTest(fid, "y-owner", 2, tether.Unlock, 3000, 5); err != nil {
+		t.Fatalf("y edge truncation (delta 0) over cap: %v", err)
+	}
+	if _, err := tb.TryLockTest(fid, "y-owner", 2, tether.Unlock, 3005, 5); err != nil {
+		t.Fatalf("y full release (delta -1) over cap: %v", err)
+	}
+	if got := tb.Count(); got != 6 {
+		t.Fatalf("count=%d want 6", got)
+	}
+}

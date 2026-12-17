@@ -332,11 +332,15 @@ func (t *LockTable) unlock(fileID uint64, client string, pid int, start, length 
 	// The lineage condition is load-bearing: a purely dynamic bound
 	// (cap + owner's current entries) ratchets, because each exempt
 	// split raises the owner's count and with it the next ceiling.
-	// Over-cap delta <= 0 (truncation/release) always proceeds. On
-	// rejection the stored state is unchanged. New grants in tryLock
-	// stay capped with no exemption.
-	newTotal := t.total + len(kept) - len(list)
-	if newTotal > t.maxEntries {
+	// Over-cap delta <= 0 (truncation/release) always proceeds —
+	// unconditionally, before lineage/bound checks: another owner's
+	// exempt splits must never trap this owner's release (independent-
+	// verifier blocker on the first F3 candidate, multi-owner probe).
+	// On rejection the stored state is unchanged. New grants in
+	// tryLock stay capped with no exemption.
+	delta := len(kept) - len(list)
+	newTotal := t.total + delta
+	if newTotal > t.maxEntries && delta > 0 {
 		if splitBornResplit || newTotal > t.maxEntries+unlockingOwnerEntries {
 			return linux.ENOLCK
 		}
