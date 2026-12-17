@@ -1,9 +1,5 @@
 ## Tether
 
-[![GitHub Actions](https://github.com/Seinra/Tether/actions/workflows/tether.yml/badge.svg)](https://github.com/Seinra/Tether/actions/workflows/tether.yml)
-[![Go Report Card](https://goreportcard.com/badge/github.com/Seinra/Tether)](https://goreportcard.com/report/github.com/Seinra/Tether)
-[![Go Reference](https://pkg.go.dev/badge/github.com/Seinra/Tether.svg)](https://pkg.go.dev/github.com/Seinra/Tether)
-
 Tether is a Golang 9P2000.L client and server, forked from `hugelgupf/p9`
 (originally written for gVisor). Tether
 supports Windows, BSD, and Linux on most Go-available architectures.

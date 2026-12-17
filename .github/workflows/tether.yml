@@ -147,8 +147,13 @@ jobs:
         with:
           go-version: ${{ matrix.go-version }}
 
+      # Pinned pseudo-version: upstream vmtest has no tagged releases
+      # (HEAD 5d9f3d34a58d, 2024-03-07); @latest would silently track
+      # an unmaintained HEAD. Bump deliberately.
       - name: Build runvm tool
-        run: go install github.com/hugelgupf/vmtest/tools/runvmtest@latest
+        run: |
+          go install github.com/hugelgupf/vmtest/tools/runvmtest@\
+            5d9f3d34a58dc7b13bca786e8ac32d3e2ce4e95d
 
       - name: Test
         run: |
