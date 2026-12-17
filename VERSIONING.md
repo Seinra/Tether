@@ -27,14 +27,15 @@ green counting re-smoke.
 3. GitHub release with `tether.exe` (windows/amd64, `-trimpath`,
    built from the tag HEAD, product tree verified clean) plus
    `SHA256SUMS.txt` and `tether-pin.json` (generate with
-   `scripts/release-manifest.sh <version> <asset> <download-url>`);
+   [`scripts/release-manifest.sh`](scripts/release-manifest.sh)
+   `<version> <asset> <download-url>`);
    read the hashes back before announcing.
 4. Announce URL+sha to Conduit for pinning (Conduit pins URL+sha,
    never semver ranges — but the number still has to tell the truth).
 
 ## Changelog
 
-Every release ships a per-release file under `CHANGELOG/`
+Every release ships a per-release file under [`CHANGELOG/`](CHANGELOG/)
 (`CHANGELOG-X.Y.Z.md`), its head naming the same number as
 `version/version.go`. Retro: `0.6.0` / `0.6.1` (asset `p9ufs.exe`);
 forward: `tether.exe`.
@@ -86,4 +87,4 @@ assets. Conduit announcement follows with URL+sha per release.
 - **v0.8.0 released 2026-12-17** (see the Released paragraph above
   and `CHANGELOG/CHANGELOG-0.8.0.md` for Breaking + migration).
   Releases ship `tether-pin.json` (schema v1) beside `SHA256SUMS.txt`;
-  see `CONTRACT.md` (“Pin manifest”).
+  see [CONTRACT.md](CONTRACT.md) (Pin manifest).

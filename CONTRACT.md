@@ -41,7 +41,7 @@ then announce, then serve. Observable outcomes:
 
 Version output format: `tether vX.Y.Z` for plain builds, and
 `tether vX.Y.Z (main/<full-commit-sha>)` for release builds stamped
-with `-ldflags` (see `VERSIONING.md`).
+with `-ldflags` (see [VERSIONING.md](VERSIONING.md)).
 
 ## Identity and lock guarantees
 
@@ -79,7 +79,8 @@ Each release ships `tether-pin.json` next to `tether.exe` and
 Consumers pin by URL + SHA-256, never by version range: download the
 asset, verify `sha256` (and `SHA256SUMS.txt`) before executing, and only
 then supervise it. Generate manifests for new releases with
-`scripts/release-manifest.sh <version> <asset> <url>`.
+[`scripts/release-manifest.sh`](scripts/release-manifest.sh)
+`<version> <asset> <url>`.
 
 ## Smoke guidance for integrators
 
