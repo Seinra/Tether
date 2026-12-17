@@ -19,6 +19,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/Seinra/Tether/fsimpl/templatefs"
@@ -48,16 +49,34 @@ func Attacher(root string) tether.Attacher {
 	return &attacher{root: root}
 }
 
+// stripLongPathPrefix converts a Win32 long-path-prefixed root
+// (`\\?\C:\...` or `\\?\UNC\server\share`) to its plain form.
+// The prefix forbids path normalization, but Walk and friends join
+// child names with the slash-based path package — the mixed
+// separators that produces are rejected by CreateFile. Plain paths
+// keep working through Go's own traversal; share roots beyond
+// plain-path limits are outside supported scope (documented).
+func stripLongPathPrefix(root string) string {
+	if strings.HasPrefix(root, `\\?\UNC\`) {
+		return `\\` + strings.TrimPrefix(root, `\\?\UNC\`)
+	}
+	if strings.HasPrefix(root, `\\?\`) {
+		return strings.TrimPrefix(root, `\\?\`)
+	}
+	return root
+}
+
 // Attach implements tether.Attacher.Attach.
 func (a *attacher) Attach() (tether.File, error) {
 	umask(0)
+	root := stripLongPathPrefix(a.root)
 	// Absolute share root scopes the exec-bit sidecar DB
 	// (<root>/.tether/execmodes.db) and travels with every Local.
-	shareRoot, shareErr := filepath.Abs(a.root)
+	shareRoot, shareErr := filepath.Abs(root)
 	if shareErr != nil {
 		return nil, shareErr
 	}
-	return &Local{path: a.root, shareRoot: shareRoot}, nil
+	return &Local{path: root, shareRoot: shareRoot}, nil
 }
 
 // Local is a tether.File.

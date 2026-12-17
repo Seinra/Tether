@@ -38,6 +38,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 
 	"github.com/Seinra/Tether/tether"
@@ -161,6 +162,14 @@ func storeForShareRoot(shareRoot string) (modeStore, error) {
 // file is already there. Absent DB means "no bits stored yet": nil, nil —
 // readers must not materialize .tether/ on the host.
 func openStoreIfExists(shareRoot string) (modeStore, error) {
+	// EX-R3-002: mirror the persistExecBits guard on the read path.
+	// An empty share root would resolve the DB relative to the
+	// process cwd (.tether/execmodes.db), making pure reads
+	// nondeterministic across working directories. Fail open to a
+	// miss (heuristic-or-default), never consult cwd storage.
+	if shareRoot == "" {
+		return nil, nil
+	}
 	shareStores.mutex.Lock()
 	defer shareStores.mutex.Unlock()
 	if cached, ok := shareStores.byRoot[shareRoot]; ok {
@@ -197,8 +206,13 @@ func CloseModeStores() error {
 
 // isReservedStoreName reports the names denied over 9P to keep the sidecar
 // hidden: the store dir itself (which also blocks deeper walks).
+// EX-R3-003: the comparison folds case on every platform — on
+// case-insensitive filesystems a differently-cased variant would
+// otherwise bypass hiding and collide with the sidecar directory.
+// A user directory named like the reserved store in any case is
+// pathological; hiding it wins over serving it.
 func isReservedStoreName(name string) bool {
-	return name == tetherDirName
+	return strings.EqualFold(name, tetherDirName)
 }
 
 // overlayExecBits is the S3 read path for regular files: the stored bit

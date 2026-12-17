@@ -32,3 +32,9 @@ silently serving the wrong tree.
   and root validation probes read permission on the directory.
   Relative-root conversion and the full startup composition are
   now pinned by tests against the built binary.
+- Sidecar advisories: the exec-bit read path no longer consults
+  cwd-relative storage for an empty share root, reserved sidecar
+  name hiding folds case (`.TETHER` and friends stay hidden on
+  case-insensitive filesystems), and a `\\?\`-prefixed share
+  root is normalized at attach so walks and the sidecar work
+  through the serving surface.
