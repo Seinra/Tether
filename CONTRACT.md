@@ -37,6 +37,7 @@ then announce, then serve. Observable outcomes:
 | Help (`-h`) | 0 | stdout: usage text |
 | No arguments (or wrong argument count) in TCP/unix mode | 0 | stdout: usage text |
 | Bad flags | 1 | stderr: flag package message (no `err:` prefix) |
+| Inconsistent flags (`-vsock` with an address argument, `-unix` with `-vsock`) | 1 | stderr: `err: ...` naming the conflict |
 | Missing required `-root` (vsock), invalid or unreadable root | 1 | stderr: `err: ...` naming the cause |
 | Bind failure (e.g. port in use) | 2 | stderr: `err binding: ...` |
 | Running normally | — | stderr: one announcement line after successful bind: `tether: serving root <abs-dir> on <endpoint>` where endpoint is `tcp <addr>`, `unix <path>`, or `vsock port <n>` |
@@ -56,10 +57,11 @@ with `-ldflags` (see [VERSIONING.md](VERSIONING.md)).
 - Advisory locks are authoritative on Windows. Guarantees a client can
   rely on: a conflicting grant is never issued over a held range
   (denial is always safe-sided); unlocking a held range proceeds even
-  at table capacity, with one bound — a split that would exceed the
-  cap by resplitting a fragment born of an earlier exempt split fails
-  with `ENOLCK` leaving state unchanged, while truncations and
-  releases that do not grow the table always proceed; and new grants
+  at table capacity, subject to two bounds: an over-cap split fails
+  with `ENOLCK` (state unchanged) when it resplits a fragment born of
+  an earlier exempt split, or when it would push the table past the
+  cap plus the unlocking owner's current entry count. Truncations
+  and releases that do not grow the table always proceed; and new grants
   are bounded — the global table caps at 4096 entries and further
   grants fail with `ENOLCK` leaving state unchanged.
 - Opening a path that does not exist yields `ENOENT` semantics end to

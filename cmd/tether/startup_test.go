@@ -58,6 +58,20 @@ func TestStartupComposition(t *testing.T) {
 		}
 	})
 
+	t.Run("vsock with address arg fails closed", func(t *testing.T) {
+		stderr := runFail(t, "-vsock", "46759", "127.0.0.1:3333")
+		if !strings.Contains(stderr, "-vsock takes no address argument") {
+			t.Fatalf("stderr = %q, want no-address-arg message", stderr)
+		}
+	})
+
+	t.Run("unix and vsock are mutually exclusive", func(t *testing.T) {
+		stderr := runFail(t, "-unix", "-vsock", "46759", "-root", ".")
+		if !strings.Contains(stderr, "mutually exclusive") {
+			t.Fatalf("stderr = %q, want mutual-exclusion message", stderr)
+		}
+	})
+
 	t.Run("tcp missing root fails before bind", func(t *testing.T) {
 		missing := filepath.Join(t.TempDir(), "nope-root-xyz")
 		stderr := runFail(t, "-root", missing, "127.0.0.1:39997")

@@ -72,9 +72,9 @@ PATCH never breaks pre-1.0):
   hardening — `-root` REQUIRED and explicit in vsock mode (fail
   closed before bind). Breaking: invocations relying on the `"/"`
   default break. Migration: pass `-root <abs-dir>` explicitly.
-  Expected release `v0.8.0`, with the Breaking entry + migration in
-  its changelog. Tags/assets for both are release-gate decisions
-  (owner), never part of the coding slices.
+  Release `v0.8.0` (since released — see below), with the Breaking
+  entry + migration in its changelog. Tags/assets for both were
+  release-gate decisions (owner), never part of the coding slices.
 
 Released 2026-12-17 (repo made public the same day): `v0.7.1` tag on
 `89be936`, asset `tether.exe` sha256

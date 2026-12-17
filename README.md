@@ -1,8 +1,8 @@
 # Tether
 
 Tether is a Golang 9P2000.L client and server, forked from `hugelgupf/p9`
-(originally written for gVisor). Tether
-The library builds across Windows, BSD, and Linux; the vsock transport
+(originally written for gVisor). The library builds across Windows, BSD,
+and Linux; the vsock transport
 runs on Windows and Linux only, and release binaries are windows/amd64.
 
 ## Quick path
@@ -18,10 +18,11 @@ host for TCP), and a guest with a 9P client (e.g. the Linux kernel's
    (`-root` is required in vsock mode).
 3. Confirm the startup line on stderr:
    `tether: serving root <dir> on vsock port <port>`.
-4. Mount it from a guest: over TCP,
-   `mount -t 9p -o trans=tcp,port=<port> <host> /mnt/share`, then list
-   `/mnt/share` — you should see your files. Hyper-V guests reach the
-   vsock endpoint through the hypervisor's 9P configuration instead.
+4. Verify from a guest: serving over TCP instead (same command with
+   `127.0.0.1:3333` in place of `-vsock <port>`), run
+   `mount -t 9p -o trans=tcp,port=3333 127.0.0.1 /mnt/share` and list
+   `/mnt/share` — you should see your files. Hyper-V vsock guests reach
+   the endpoint through the hypervisor's 9P configuration instead.
 
 ## Why Tether?
 
@@ -39,7 +40,7 @@ without the `(main/<sha>)` stamp — pin the stamped release asset, not
 a source build.
 
 | Doc | What it covers |
-|---|---|
+| --- | --- |
 | [CONTRACT.md](CONTRACT.md) | Binary contract: invocation, startup, identity/locks, pinning |
 | [VERSIONING.md](VERSIONING.md) | Version policy and release process |
 | [CHANGELOG/](CHANGELOG/) | Per-release history and migrations |
