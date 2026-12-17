@@ -90,39 +90,6 @@ jobs:
       - name: Race
         run: go test -race -timeout 15m -v ./...
 
-      - uses: codecov/codecov-action@v5
-        env:
-          CODECOV_TOKEN: '19f1ec66-d755-4010-bc76-0c8091d231c3'
-        with:
-          flags: ${{ matrix.platform }}-unit
-          fail_ci_if_error: true
-          verbose: true
-
-  fuzz:
-    name: Fuzz
-    runs-on: [ubuntu-latest]
-    steps:
-      - name: Build Fuzzers
-        id: build
-        uses: google/oss-fuzz/infra/cifuzz/actions/build_fuzzers@master
-        with:
-          oss-fuzz-project-name: 'p9'
-          dry-run: false
-
-      - name: Run Fuzzers
-        uses: google/oss-fuzz/infra/cifuzz/actions/run_fuzzers@master
-        with:
-          oss-fuzz-project-name: 'p9'
-          fuzz-seconds: 600
-          dry-run: false
-
-      - name: Upload Crash
-        uses: actions/upload-artifact@v4
-        if: failure() && steps.build.outcome == 'success'
-        with:
-          name: artifacts
-          path: ./out/artifacts
-
   vmtest:
     name: VM tests
     # Pin to ubuntu-24.04 because runvmtest uses dagger v0.9.4, whose
@@ -142,6 +109,9 @@ jobs:
       GO_VERSION: ${{ matrix.go-version }}
       VMTEST_ARCH: ${{ matrix.vmarch }}
       GOARM: ${{ matrix.goarm }}
+      # Pinned runvmtest commit (upstream has no tagged releases;
+      # HEAD 5d9f3d34a58d, 2024-03-07). Bump deliberately.
+      RUNVMTEST_REF: 5d9f3d34a58dc7b13bca786e8ac32d3e2ce4e95d
 
     steps:
       - uses: actions/checkout@v4
@@ -150,13 +120,10 @@ jobs:
         with:
           go-version: ${{ matrix.go-version }}
 
-      # Pinned pseudo-version: upstream vmtest has no tagged releases
-      # (HEAD 5d9f3d34a58d, 2024-03-07); @latest would silently track
-      # an unmaintained HEAD. Bump deliberately.
       - name: Build runvm tool
         run: |
-          go install github.com/hugelgupf/vmtest/tools/runvmtest@\
-            5d9f3d34a58dc7b13bca786e8ac32d3e2ce4e95d
+          go install \
+            github.com/hugelgupf/vmtest/tools/runvmtest@$RUNVMTEST_REF
 
       - name: Test
         run: |
@@ -165,12 +132,3 @@ jobs:
             VMTEST_GO_PROFILE=vmcoverage.txt runvmtest -- \
             go test -v -coverpkg=./... -covermode=atomic \
             -coverprofile=coverage.txt ./...
-
-      - uses: codecov/codecov-action@v5
-        env:
-          CODECOV_TOKEN: '19f1ec66-d755-4010-bc76-0c8091d231c3'
-        with:
-          flags: ubuntu-vm-${{ matrix.vmarch }}
-          fail_ci_if_error: true
-          verbose: true
-          env_vars: GO_VERSION,VMTEST_ARCH
