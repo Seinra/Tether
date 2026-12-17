@@ -54,3 +54,21 @@ asset at release time, then announce URL+sha to Conduit).
 Released 2026-12-15: `v0.7.0` tag on `e447c41`, asset `tether.exe`
 sha256 `72c5a732c3c195addd744c781c50d09d143822ad64743a47bd895ef70b171387`,
 URL+sha announced to Conduit (orchestrator).
+
+Declared 2026-12-17 (owner-approved two-slice split, loop-engineering
+Rule 19: scope lines are declared BEFORE the feature code lands;
+PATCH never breaks pre-1.0):
+
+- **v0.7.1 (PATCH, inside the 0.7 line, non-breaking)**: startup
+  hardening after the Conduit `-root`-omitted episode — `-root`
+  resolves to an absolute path and is validated (exists, directory)
+  before bind, one startup line always announces root + listen
+  endpoint, `Usage()` documents `-root` for vsock, and a pin test
+  locks ENOENT-on-wire for a missing file. No Breaking entries.
+- **0.8 line (MINOR, opens new scope)**: deployment-contract
+  hardening — `-root` REQUIRED and explicit in vsock mode (fail
+  closed before bind). Breaking: invocations relying on the `"/"`
+  default break. Migration: pass `-root <abs-dir>` explicitly.
+  Expected release `v0.8.0`, with the Breaking entry + migration in
+  its changelog. Tags/assets for both are release-gate decisions
+  (owner), never part of the coding slices.

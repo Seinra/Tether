@@ -61,6 +61,20 @@ func TestVersionFlagPrintsSingleSource(t *testing.T) {
 	}
 }
 
+// TestChangelogHeadMatchesVersion pins the release-gate agreement
+// (loop-engineering Rule 19): the per-release changelog for the
+// current Version must exist and name it in its head.
+func TestChangelogHeadMatchesVersion(t *testing.T) {
+	path := filepath.Join("..", "CHANGELOG", "CHANGELOG-"+version.Version+".md")
+	body, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read changelog for %s: %v", version.Version, err)
+	}
+	if !strings.Contains(string(body), "## v"+version.Version) {
+		t.Fatalf("changelog %s head does not name v%s", path, version.Version)
+	}
+}
+
 // TestVersionBuildStampsDefaultToDev pins the documented -ldflags contract:
 // unset stamps read "dev", so release builds are the only ones that move them.
 func TestVersionBuildStampsDefaultToDev(t *testing.T) {

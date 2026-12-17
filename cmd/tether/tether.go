@@ -48,7 +48,7 @@ var (
 func Usage() {
 	fmt.Print("tether - local 9P2000.L server in userspace\n\n")
 	fmt.Printf("usage: %s [options] <bind-addr:port>\n", os.Args[0])
-	fmt.Printf("   or: %s -vsock <port>\n\noptions:\n", os.Args[0])
+	fmt.Printf("   or: %s -vsock <port> -root <dir>\n\noptions:\n", os.Args[0])
 	// print options to stdout
 	flag.CommandLine.SetOutput(os.Stdout)
 	flag.PrintDefaults()
@@ -86,6 +86,14 @@ func main() {
 		os.Exit(1)
 	}
 
+	// Resolve and validate the served root before binding anything:
+	// a bad root must fail closed, never serve the wrong tree.
+	absRoot, err := resolveRoot(*root)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "err: %v\n", err)
+		os.Exit(1)
+	}
+
 	// Bind and listen on the socket.
 	var serverSocket net.Listener
 	if cfg.network == "vsock" {
@@ -107,6 +115,7 @@ func main() {
 	// Gneiss is crash-safe by design (no recovery needed), and there is no
 	// signal handler in this binary — a killed process simply skips this.
 	defer func() { _ = localfs.CloseModeStores() }()
-	srv := tether.NewServer(localfs.Attacher(*root), opts...)
+	fmt.Fprintf(os.Stderr, "tether: serving root %s on %s\n", absRoot, listenDescription(cfg))
+	srv := tether.NewServer(localfs.Attacher(absRoot), opts...)
 	srv.Serve(serverSocket)
 }
