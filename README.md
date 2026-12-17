@@ -4,6 +4,15 @@ Tether is a Golang 9P2000.L client and server, forked from `hugelgupf/p9`
 (originally written for gVisor). Tether
 supports Windows, BSD, and Linux on most Go-available architectures.
 
+### Quick path
+
+1. Get the binary: download `tether.exe` from the latest release on
+   GitHub, or build from source (Go 1.27.3 or newer; see `go.mod`).
+2. Serve a directory over Hyper-V vsock: `tether -vsock <port> -root <dir>`
+   (`-root` is required in vsock mode).
+3. Confirm the startup line on stderr:
+   `tether: serving root <dir> on vsock port <port>`.
+
 ### Why Tether?
 
 Tether exists to run Podman machines on Windows reliably. Podman serves the
@@ -14,9 +23,8 @@ lost, leaked file handles block renames on NTFS, and renames do not hold up
 under concurrent load. Upstream has been quiet for months, so Tether carries
 these fixes in a maintained fork.
 
-Current status: `v0.7.0` is the latest release (see `CHANGELOG/`); the `0.7`
-line is Tether identity, and the `0.8` deployment-contract line is pending
-release (see `VERSIONING.md`).
+Current status: `v0.7.0` is the latest release (see `CHANGELOG/` and
+`VERSIONING.md`).
 
 ### Server Example
 
@@ -28,8 +36,8 @@ For how to implement a `tether.Attacher` and `tether.File`, see as an example
 Boilerplate templates for `tether.File` implementations are in
 [templatefs](fsimpl/templatefs/).
 
-A test suite for server-side `tether.Attacher` and `tether.File` implementations is
-being built at [fsimpl/test](fsimpl/test/filetest.go).
+Run the test suite for server-side `tether.Attacher` and `tether.File`
+implementations at [fsimpl/test](fsimpl/test/filetest.go) to verify yours.
 
 ### Running the Server
 
@@ -48,6 +56,10 @@ and be readable) and announces the resolved root on stderr at startup.
 `tether --version` prints the build version.
 
 ### Client Example
+
+Connect with `tether.NewClient` and attach a root. The snippet below is
+illustrative; the canonical server wiring lives in
+[cmd/tether](cmd/tether/tether.go).
 
 ```go
 import (
