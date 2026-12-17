@@ -12,6 +12,35 @@ func umask(_ int) int {
 	return 0
 }
 
+// splitmix64 finalizer constants for mixVolumeFileIndex.
+const (
+	splitmixGamma = 0x9E3779B97F4A7C15
+	splitmixMul1  = 0xBF58476D1CE4E5B9
+	splitmixMul2  = 0x94D049BB133111EB
+)
+
+// mixVolumeFileIndex projects the exact (volumeSerial, fileIndex)
+// identity into the 64-bit QID path space. LT-R3-qid-path-alias:
+// FileIndex alone collides across volumes (each NTFS volume
+// allocates indexes independently), conflating unrelated files in
+// the lock table and the guest's inode identity. The volume
+// serial is obtained from the same GetFileInformationByHandle call
+// localToQid already makes — zero extra syscalls. Owner HITL #7
+// approved 2026-12-17; unix keeps its injective dev+ino packing.
+// Collision risk is birthday-bounded over simultaneously-live
+// locked files (the lock table is entry-capped), negligible at
+// 64 bits; determinism and rename-stability are preserved because
+// both inputs are stable per file.
+func mixVolumeFileIndex(volumeSerial uint32, fileIndex uint64) uint64 {
+	mixed := fileIndex ^ (uint64(volumeSerial) * splitmixGamma)
+	mixed ^= mixed >> 30
+	mixed *= splitmixMul1
+	mixed ^= mixed >> 27
+	mixed *= splitmixMul2
+	mixed ^= mixed >> 31
+	return mixed
+}
+
 func localToQid(path string, info os.FileInfo) (uint64, error) {
 	pathPtr, err := windows.UTF16PtrFromString(path)
 	if err != nil {
@@ -43,7 +72,7 @@ func localToQid(path string, info os.FileInfo) (uint64, error) {
 	}
 
 	x := uint64(fi.FileIndexHigh)<<32 | uint64(fi.FileIndexLow)
-	return x, nil
+	return mixVolumeFileIndex(fi.VolumeSerialNumber, x), nil
 }
 
 // lock implements tether.File.Lock via the server-side advisory table.

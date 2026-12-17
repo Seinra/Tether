@@ -38,6 +38,10 @@ silently serving the wrong tree.
   case-insensitive filesystems), and a `\\?\`-prefixed share
   root is normalized at attach so walks and the sidecar work
   through the serving surface.
+- Windows QID paths now mix the volume serial into the file
+  index, so the same index on different volumes no longer
+  conflates unrelated files in the lock table (guest-visible
+  QID values on Windows change; identity semantics unchanged).
 - Sidecar close race: closing the exec-bit stores now quiesces
   against serving. A close racing with lookups/persists previously
   closed storage still in use; stores are now closed under a
