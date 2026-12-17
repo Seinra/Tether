@@ -77,6 +77,7 @@ jobs:
         run: go build -v ./...
 
       - name: Test
+        shell: bash
         run: |
           go test -v -covermode atomic -coverpkg ./... \
             -coverprofile cover.out ./...
