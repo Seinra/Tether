@@ -18,8 +18,8 @@ host for TCP), and a guest with a 9P client (e.g. the Linux kernel's
    (`-root` is required in vsock mode).
 3. Confirm the startup line on stderr:
    `tether: serving root <dir> on vsock port <port>`.
-4. Verify from a guest: serving over TCP instead (same command with
-   `127.0.0.1:3333` in place of `-vsock <port>`), run
+4. Verify from a guest: serving over TCP instead (serve with
+   `tether -root <dir> 127.0.0.1:3333`), run
    `mount -t 9p -o trans=tcp,port=3333 127.0.0.1 /mnt/share` and list
    `/mnt/share` — you should see your files. Hyper-V vsock guests reach
    the endpoint through the hypervisor's 9P configuration instead.
