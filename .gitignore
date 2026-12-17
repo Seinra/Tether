@@ -18,3 +18,6 @@ evidence/
 .engram/
 # Build outputs: never committed.
 *.exe
+# Test junk: redirections to NUL materialize as a real file under
+# git-bash on Windows; never committed.
+NUL
