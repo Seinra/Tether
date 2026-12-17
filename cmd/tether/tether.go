@@ -16,7 +16,7 @@
 //
 // To use, first start the server:
 //
-//	tether 127.0.0.1:3333
+//	tether -root <dir> 127.0.0.1:3333
 //
 // Then, connect using the Linux 9P filesystem:
 //

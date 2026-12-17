@@ -8,8 +8,9 @@ Tag `v0.6.0` on `5943c1e4f3b09984cac004ec8d084db880a39011`
 - Server-side advisory lock table for `Tlock`/`Tgetlock` (Hyper-V/Windows
   locks; issue #1, closed with this delivery).
 - Rename path no longer fails on lock-tracked fids: walked fids are
-  unwrapped before the backend assertion instead of panicking (the Fase B
-  smoke caught this as a deterministic `EFAULT` on every 9P rename; fixed
+  unwrapped before the backend assertion instead of panicking (the
+  second-phase smoke caught this as a deterministic `EFAULT` on every
+  9P rename; fixed
   in the tagged SHA).
 
 ### Release

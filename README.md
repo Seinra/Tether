@@ -2,9 +2,14 @@
 
 Tether is a Golang 9P2000.L client and server, forked from `hugelgupf/p9`
 (originally written for gVisor). Tether
-supports Windows, BSD, and Linux on most Go-available architectures.
+The library builds across Windows, BSD, and Linux; the vsock transport
+runs on Windows and Linux only, and release binaries are windows/amd64.
 
 ## Quick path
+
+Prerequisites: a Windows host with Hyper-V for vsock serving (or any
+host for TCP), and a guest with a 9P client (e.g. the Linux kernel's
+9p filesystem, as configured by Podman machine).
 
 1. Get the binary: download `tether.exe` from the
    [latest release](https://github.com/Seinra/Tether/releases), or build
@@ -13,32 +18,40 @@ supports Windows, BSD, and Linux on most Go-available architectures.
    (`-root` is required in vsock mode).
 3. Confirm the startup line on stderr:
    `tether: serving root <dir> on vsock port <port>`.
+4. Mount it from a guest: over TCP,
+   `mount -t 9p -o trans=tcp,port=<port> <host> /mnt/share`, then list
+   `/mnt/share` — you should see your files. Hyper-V guests reach the
+   vsock endpoint through the hypervisor's 9P configuration instead.
 
 ## Why Tether?
 
-Tether exists to run Podman machines on Windows reliably. Podman serves the
+Tether exists to run Podman machines on Windows. Podman serves the
 guest filesystem over 9P with a server derived from `hugelgupf/p9`, and on
 Windows that server falls short: file locks go unimplemented (`ENOSYS`, no
 `Tgetlock` support, so SQLite reports disk I/O errors), Unix execute bits are
 lost, leaked file handles block renames on NTFS, and renames do not hold up
-under concurrent load. Upstream has been quiet for months, so Tether carries
-these fixes in a maintained fork.
+under concurrent load. Tether carries these fixes in a maintained fork.
 
 Current status: `v0.8.0` is the latest release (see
 [`CHANGELOG/`](CHANGELOG/) and [`VERSIONING.md`](VERSIONING.md)).
+Source builds from `main` past a tag report the last release number
+without the `(main/<sha>)` stamp — pin the stamped release asset, not
+a source build.
+
+| Doc | What it covers |
+|---|---|
+| [CONTRACT.md](CONTRACT.md) | Binary contract: invocation, startup, identity/locks, pinning |
+| [VERSIONING.md](VERSIONING.md) | Version policy and release process |
+| [CHANGELOG/](CHANGELOG/) | Per-release history and migrations |
+| [LICENSE](LICENSE) | Apache-2.0 terms |
 
 ## Server Example
 
 For how to start a server given a `tether.Attacher` implementation, see
-[cmd/tether](cmd/tether/tether.go).
-
-For how to implement a `tether.Attacher` and `tether.File`, see as an example
-[staticfs](fsimpl/staticfs/staticfs.go), a simple static file system.
-Boilerplate templates for `tether.File` implementations are in
-[templatefs](fsimpl/templatefs/).
-
-Run the test suite for server-side `tether.Attacher` and `tether.File`
-implementations at [fsimpl/test](fsimpl/test/filetest.go) to verify yours.
+[cmd/tether](cmd/tether/tether.go); implement the interface following
+[staticfs](fsimpl/staticfs/staticfs.go) and
+[templatefs](fsimpl/templatefs/), and run the suite in
+[fsimpl/test](fsimpl/test/filetest.go) to verify yours.
 
 ### Running the Server
 

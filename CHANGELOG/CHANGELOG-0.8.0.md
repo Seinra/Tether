@@ -1,6 +1,4 @@
-<hr>
-
-## v0.8.0
+## v0.8.0 — 2026-12-17
 
 Deployment-contract hardening inside the new 0.8 line (breaking
 minor): in vsock mode `-root` must now be passed explicitly, so a

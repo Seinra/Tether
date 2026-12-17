@@ -1,6 +1,4 @@
-<hr>
-
-## v0.7.1
+## v0.7.1 — 2026-12-17
 
 Startup hardening inside the 0.7 line (non-breaking patch): the
 served root is resolved, validated, and announced before the server
@@ -25,5 +23,3 @@ instead of silently serving the wrong tree.
 - ENOENT-on-wire for missing files is now pinned by test
   (`TestWalkMissingFileIsENOENT`): walking an absent path yields
   ENOENT semantics end to end, never a generic EIO.
-
-<hr>

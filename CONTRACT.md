@@ -16,7 +16,7 @@ tether -vsock <port> -root <dir>    Hyper-V vsock
 | Flag | Meaning |
 |---|---|
 | `-root <dir>` | Directory served to guests. Resolved to an absolute path and validated before bind (must exist, be a directory, and be readable). Default `"/"` in TCP/unix mode. **Required and explicit in vsock mode since v0.8.0** — a missing `-root` exits non-zero before anything is bound. |
-| `-vsock <port>` | Listen on AF_HYPERV/AF_VSOCK instead of TCP. The port selects the Hyper-V ServiceID by convention (template GUID `00000000-facb-11e6-bd58-64006a7986d3`, Data1 = port, VMID wildcard). Takes no positional address argument. |
+| `-vsock <port>` | Listen on AF_HYPERV/AF_VSOCK instead of TCP. On Windows the port selects the Hyper-V ServiceID by convention (template GUID `00000000-facb-11e6-bd58-64006a7986d3`, Data1 = port, VMID wildcard); on Linux it binds CID_ANY + port on AF_VSOCK. Unsupported on any other GOOS (bind fails, exit 2). Takes no positional address argument. |
 | `-unix` | Listen on a unix domain socket at the positional path instead of TCP. Mutually exclusive with `-vsock`. |
 | `-v` | Verbose server logging. |
 | `-version` | Print the build version and exit 0. |
@@ -31,13 +31,15 @@ explicitly in production invocations, in every mode.
 Startup order is fixed: validate configuration and root, **then** bind,
 then announce, then serve. Observable outcomes:
 
-| Outcome | Exit code | stderr |
+| Outcome | Exit code | Stream |
 |---|---|---|
-| `-version` | 0 | version line on stdout |
-| Help (`-h`) | 0 | usage text |
-| Bad flags, missing required `-root` (vsock), invalid or unreadable root | 1 | `err: ...` naming the cause |
-| Bind failure (e.g. port in use) | 2 | `err binding: ...` |
-| Running normally | — | one announcement line after successful bind: `tether: serving root <abs-dir> on <endpoint>` where endpoint is `tcp <addr>`, `unix <path>`, or `vsock port <n>` |
+| `-version` | 0 | stdout: version line |
+| Help (`-h`) | 0 | stdout: usage text |
+| No arguments (or wrong argument count) in TCP/unix mode | 0 | stdout: usage text |
+| Bad flags | 1 | stderr: flag package message (no `err:` prefix) |
+| Missing required `-root` (vsock), invalid or unreadable root | 1 | stderr: `err: ...` naming the cause |
+| Bind failure (e.g. port in use) | 2 | stderr: `err binding: ...` |
+| Running normally | — | stderr: one announcement line after successful bind: `tether: serving root <abs-dir> on <endpoint>` where endpoint is `tcp <addr>`, `unix <path>`, or `vsock port <n>` |
 
 Version output format: `tether vX.Y.Z` for plain builds, and
 `tether vX.Y.Z (main/<full-commit-sha>)` for release builds stamped
@@ -45,26 +47,36 @@ with `-ldflags` (see [VERSIONING.md](VERSIONING.md)).
 
 ## Identity and lock guarantees
 
-- A file's QID path is stable across renames within a server lifetime,
-  and unique per file: on Windows it mixes the volume serial with the
-  file index (since v0.8.0), on unix it encodes dev+inode. Locking and
-  identity therefore never conflate distinct files on different volumes.
+- A file's QID path is stable across renames within a server lifetime
+  and identifies the file uniquely in practice: on Windows it is a
+  64-bit mix of the volume serial with the file index (since v0.8.0) —
+  collision-bounded over simultaneously live files, not injective;
+  on unix it encodes dev+inode. Locking and identity therefore do not
+  conflate distinct files on different volumes absent such a collision.
 - Advisory locks are authoritative on Windows. Guarantees a client can
   rely on: a conflicting grant is never issued over a held range
-  (denial is always safe-sided), an unlock of a held range always
-  proceeds (including partial releases at table capacity), and new
-  grants are bounded — the global table caps at 4096 entries and
-  further grants fail with `ENOLCK` leaving state unchanged.
+  (denial is always safe-sided); unlocking a held range proceeds even
+  at table capacity, with one bound — a split that would exceed the
+  cap by resplitting a fragment born of an earlier exempt split fails
+  with `ENOLCK` leaving state unchanged, while truncations and
+  releases that do not grow the table always proceed; and new grants
+  are bounded — the global table caps at 4096 entries and further
+  grants fail with `ENOLCK` leaving state unchanged.
 - Opening a path that does not exist yields `ENOENT` semantics end to
   end, never a generic I/O error.
 - The per-share sidecar directory (`.tether`, holding exec-bit state)
   is never served: walks, listings, creates, links, symlinks, and
-  renames naming it (in any letter case) are denied or hidden.
+  renames naming it (in any letter case) are denied or hidden. The
+  directory is live server state (a Gneiss database, created on first
+  write — pure reads never materialize it): deleting it resets every
+  stored exec bit in the share, so back it up or migrate it together
+  with the share contents.
 
 ## Pin manifest
 
-Each release ships `tether-pin.json` next to `tether.exe` and
-`SHA256SUMS.txt`:
+Releases since v0.7.1 ship `tether-pin.json` next to `tether.exe` and
+`SHA256SUMS.txt` (v0.7.0 predates the manifest; pin it from
+`SHA256SUMS.txt`):
 
 ```json
 {
@@ -77,7 +89,8 @@ Each release ships `tether-pin.json` next to `tether.exe` and
 ```
 
 Consumers pin by URL + SHA-256, never by version range: download the
-asset, verify `sha256` (and `SHA256SUMS.txt`) before executing, and only
+asset, verify it before executing (`sha256sum -c SHA256SUMS.txt`, or
+compare the downloaded file against the manifest `sha256`), and only
 then supervise it. Generate manifests for new releases with
 [`scripts/release-manifest.sh`](scripts/release-manifest.sh)
 `<version> <asset> <url>`.

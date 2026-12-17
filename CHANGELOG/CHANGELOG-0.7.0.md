@@ -1,6 +1,4 @@
-<hr>
-
-## v0.7.0 (pending — not tagged yet)
+## v0.7.0 — 2026-12-15
 
 Tether identity line: the fork gets its own name everywhere, plus
 single-source versioning and public docs. Zero behavior change
@@ -28,7 +26,5 @@ intentional and consumers migrate imports.
 
 ### Release notes
 
-- Ships `tether.exe` (windows/amd64, `-trimpath`) + `SHA256SUMS.txt`
-  when the `v0.7.0` tag is cut. Standing record in `VERSIONING.md`.
-
-<hr>
+- Shipped `tether.exe` (windows/amd64, `-trimpath`) + `SHA256SUMS.txt`
+  with the `v0.7.0` tag. Standing record in `VERSIONING.md`.
