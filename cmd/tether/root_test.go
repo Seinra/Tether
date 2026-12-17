@@ -111,6 +111,39 @@ func TestRootExplicitlySet(t *testing.T) {
 	}
 }
 
+// TestResolveRootEmpty pins RH-R3-001/RH-R4-001: an empty (or blank)
+// root must fail closed, never silently resolve to the cwd via
+// filepath.Abs("").
+func TestResolveRootEmpty(t *testing.T) {
+	for _, root := range []string{"", "   "} {
+		_, err := resolveRoot(root)
+		if err == nil {
+			t.Errorf("resolveRoot(%q): err = nil, want empty-value failure", root)
+		} else if !strings.Contains(err.Error(), "empty") {
+			t.Errorf("resolveRoot(%q) err = %v, want mention of empty value", root, err)
+		}
+	}
+}
+
+// TestResolveRootRelative pins RH-R3-002: a relative root is converted
+// to the absolute served root (the pre-existing test only used an
+// already-absolute temp path with the same Abs conversion as oracle).
+func TestResolveRootRelative(t *testing.T) {
+	base := t.TempDir()
+	t.Chdir(base)
+	if err := os.Mkdir(filepath.Join(base, "sub"), 0o755); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+	got, err := resolveRoot("sub")
+	if err != nil {
+		t.Fatalf("resolveRoot(relative): unexpected err %v", err)
+	}
+	want := filepath.Join(base, "sub")
+	if got != want {
+		t.Errorf("resolveRoot(%q) = %q, want %q", "sub", got, want)
+	}
+}
+
 func TestListenDescription(t *testing.T) {
 	for name, tc := range map[string]struct {
 		cfg  listenConfig

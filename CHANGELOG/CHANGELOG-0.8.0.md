@@ -23,3 +23,12 @@ silently serving the wrong tree.
 
 - `-root` flag help notes it is required with `-vsock`.
 - `VERSION:` bumped to `0.8.0` (single source in `version/version.go`).
+
+### Fixed
+
+- Advisory follow-ups from the `v0.7.1` review: an empty `-root`
+  value now fails closed at startup instead of resolving to the
+  cwd (including an explicitly passed `-root ""` in vsock mode),
+  and root validation probes read permission on the directory.
+  Relative-root conversion and the full startup composition are
+  now pinned by tests against the built binary.
