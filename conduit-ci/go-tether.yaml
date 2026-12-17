@@ -19,8 +19,8 @@ commands:
   # (dropped -v to keep logs tight).
   - command: "go build ./..."
     backend: exec
-  # static gate mirrors .circleci/config.yml tidy
-  # leg (go vet ./...); discarded per-file gofmt
+  # static gate mirrors the tether.yml vet leg
+  # (go vet ./...); discarded per-file gofmt
   # here — vet gates first, format stays in tidy.
   - command: "go vet ./..."
     backend: exec

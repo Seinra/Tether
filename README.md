@@ -1,4 +1,4 @@
-## Tether
+# Tether
 
 Tether is a Golang 9P2000.L client and server, forked from `hugelgupf/p9`
 (originally written for gVisor). Tether
@@ -23,7 +23,7 @@ lost, leaked file handles block renames on NTFS, and renames do not hold up
 under concurrent load. Upstream has been quiet for months, so Tether carries
 these fixes in a maintained fork.
 
-Current status: `v0.7.0` is the latest release (see `CHANGELOG/` and
+Current status: `v0.8.0` is the latest release (see `CHANGELOG/` and
 `VERSIONING.md`).
 
 ### Server Example
@@ -57,42 +57,7 @@ and be readable) and announces the resolved root on stderr at startup.
 
 ### Client Example
 
-Connect with `tether.NewClient` and attach a root. The snippet below is
-illustrative; the canonical server wiring lives in
+Connect with `tether.NewClient` and attach a root — see
+[examples/client/main.go](examples/client/main.go), compiled by CI
+(`go build ./...`). The canonical server wiring lives in
 [cmd/tether](cmd/tether/tether.go).
-
-```go
-import (
-    "log"
-    "net"
-
-    "github.com/Seinra/Tether/tether"
-)
-
-func main() {
-  conn, err := net.Dial("tcp", "localhost:8000")
-  if err != nil {
-    log.Fatal(err)
-  }
-
-  // conn can be any net.Conn.
-  client, err := tether.NewClient(conn)
-  if err != nil {
-    log.Fatal(err)
-  }
-
-  // root will be a tether.File and supports all those operations.
-  root, err := client.Attach("/")
-  if err != nil {
-    log.Fatal(err)
-  }
-
-  // For example:
-  _, _, attrs, err := root.GetAttr(tether.AttrMaskAll)
-  if err != nil {
-    log.Fatal(err)
-  }
-
-  log.Printf("Attrs of /: %v", attrs)
-}
-```

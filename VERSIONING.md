@@ -73,6 +73,14 @@ PATCH never breaks pre-1.0):
   its changelog. Tags/assets for both are release-gate decisions
   (owner), never part of the coding slices.
 
+Released 2026-12-17 (repo made public the same day): `v0.7.1` tag on
+`89be936`, asset `tether.exe` sha256
+`c53fc7c27eb3e69023df9e7db956dc2afc80db12f8ea7a4aaf1d6c6ed285f49d`;
+`v0.8.0` tag on `2929d94`, asset `tether.exe` sha256
+`9013d6e483bf4796ecf31b8e4984ec5f316e520612620af48908878eb73e2471`.
+Both with `SHA256SUMS.txt`, hashes read back from the published
+assets. Conduit announcement follows with URL+sha per release.
+
 - **v0.8.0 pending release** (not tagged; release gate is an owner
   decision): `-root` required and explicit in vsock mode, fail-closed
   before bind — see `CHANGELOG/CHANGELOG-0.8.0.md` (Breaking +
